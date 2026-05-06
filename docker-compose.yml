@@ -1,0 +1,26 @@
+services:
+  backend:
+    build:
+      context: ./backend
+    environment:
+      PORT: "3000"
+      HOST: "0.0.0.0"
+      PASS_TYPE_ID: ${PASS_TYPE_ID}
+      TEAM_ID: ${TEAM_ID}
+      ORGANIZATION_NAME: ${ORGANIZATION_NAME:-PassPocket}
+      CERT_PATH: /run/certs/signerCert.pem
+      KEY_PATH: /run/certs/signerKey.pem
+      WWDR_PATH: /run/certs/wwdr.pem
+      CERT_PASSWORD: ${CERT_PASSWORD:-}
+    volumes:
+      - ./certs:/run/certs:ro
+    ports:
+      - "3000:3000"
+
+  frontend:
+    build:
+      context: ./frontend
+    depends_on:
+      - backend
+    ports:
+      - "8080:80"

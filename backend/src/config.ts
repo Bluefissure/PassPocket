@@ -1,0 +1,25 @@
+export type AppConfig = {
+  port: number;
+  host: string;
+  passTypeIdentifier: string;
+  teamIdentifier: string;
+  organizationName: string;
+  certPath?: string;
+  keyPath?: string;
+  wwdrPath?: string;
+  certPassword?: string;
+};
+
+export function getConfig(): AppConfig {
+  return {
+    port: Number(process.env.PORT ?? 3000),
+    host: process.env.HOST ?? "0.0.0.0",
+    passTypeIdentifier: process.env.PASS_TYPE_ID ?? "pass.com.example.passpocket",
+    teamIdentifier: process.env.TEAM_ID ?? "TEAMID1234",
+    organizationName: process.env.ORGANIZATION_NAME ?? "PassPocket",
+    certPath: process.env.CERT_PATH,
+    keyPath: process.env.KEY_PATH,
+    wwdrPath: process.env.WWDR_PATH,
+    certPassword: process.env.CERT_PASSWORD
+  };
+}
