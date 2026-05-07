@@ -1,6 +1,6 @@
 # PassPocket
 
-MVP self-hosted Apple Wallet pass generator. Users upload a photo of a physical membership card, enter a card name and card number, then download a signed `.pkpass` file.
+MVP self-hosted Apple Wallet pass generator. Users can upload a photo of a physical membership card, enter a card name, barcode value, and optional display member ID, then download a signed `.pkpass` file.
 
 The first certificate smoke test is `GET /demo.pkpass`. Test that on iPhone Safari before debugging uploaded-image passes.
 
@@ -9,7 +9,7 @@ The first certificate smoke test is `GET /demo.pkpass`. Test that on iPhone Safa
 Implemented:
 
 - Fastify API with `GET /health`, `GET /demo.pkpass`, and `POST /api/create-pass`
-- Vite React form for image upload, card details, barcode format, and `.pkpass` download
+- Vite React form for optional image upload, card details, barcode format, and `.pkpass` download
 - `passkit-generator` signing with mounted certificate files
 - `sharp` image resizing/cropping for Wallet assets
 - Docker Compose deployment
@@ -138,10 +138,13 @@ Returns a static signed demo pass. Use iPhone Safari for the first end-to-end si
 
 Multipart fields:
 
-- `cardImage`: image file, 5 MB max
+- `cardImage`: optional image file, 5 MB max
 - `cardName`: string, 120 characters max
-- `cardNumber`: string, 120 characters max
-- `barcodeFormat`: one of `PKBarcodeFormatQR`, `PKBarcodeFormatCode128`, `PKBarcodeFormatPDF417`, `PKBarcodeFormatAztec`
+- `barcodeValue`: string, 120 characters max
+- `displayMemberId`: optional string, 120 characters max. If omitted, the barcode value is displayed.
+- `barcodeFormat`: one of `PKBarcodeFormatQR`, `PKBarcodeFormatCode128`, `PKBarcodeFormatPDF417`, `PKBarcodeFormatAztec`, `UPC_A`
+
+`UPC_A` is rendered into the pass strip image because Apple Wallet does not support UPC-A as a native pass barcode format.
 
 Response headers:
 

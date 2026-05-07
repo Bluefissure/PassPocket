@@ -11,6 +11,8 @@ export type AppConfig = {
 };
 
 export function getConfig(): AppConfig {
+  const certPassword = process.env.CERT_PASSWORD?.trim();
+
   return {
     port: Number(process.env.PORT ?? 3000),
     host: process.env.HOST ?? "0.0.0.0",
@@ -20,6 +22,6 @@ export function getConfig(): AppConfig {
     certPath: process.env.CERT_PATH,
     keyPath: process.env.KEY_PATH,
     wwdrPath: process.env.WWDR_PATH,
-    certPassword: process.env.CERT_PASSWORD
+    certPassword: certPassword || undefined
   };
 }

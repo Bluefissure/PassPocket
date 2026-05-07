@@ -1,3 +1,4 @@
+import { toBuffer as renderBarcode } from "bwip-js";
 import sharp from "sharp";
 
 export type PassAssets = Record<string, Buffer>;
@@ -23,17 +24,68 @@ export async function createPassAssetsFromImage(image: Buffer): Promise<PassAsse
 export async function createDemoAssets(): Promise<PassAssets> {
   const svg = Buffer.from(`
     <svg width="750" height="246" viewBox="0 0 750 246" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <linearGradient id="card" x1="0" x2="1" y1="0" y2="1">
+          <stop offset="0" stop-color="#0f766e"/>
+          <stop offset="1" stop-color="#164e63"/>
+        </linearGradient>
+      </defs>
       <rect width="750" height="246" fill="#f8fafc"/>
-      <rect x="0" y="0" width="750" height="64" fill="#0f766e"/>
-      <rect x="42" y="92" width="666" height="98" rx="16" fill="#ffffff" stroke="#cbd5e1" stroke-width="4"/>
-      <text x="54" y="42" font-family="Arial, Helvetica, sans-serif" font-size="26" font-weight="700" fill="#ffffff">Demo Membership</text>
-      <text x="62" y="132" font-family="Arial, Helvetica, sans-serif" font-size="30" font-weight="700" fill="#0f172a">PassPocket</text>
-      <text x="62" y="168" font-family="Arial, Helvetica, sans-serif" font-size="22" fill="#475569">Member No. DEMO-123456</text>
+      <rect x="0" y="0" width="750" height="246" fill="url(#card)"/>
+      <circle cx="650" cy="42" r="86" fill="#ffffff" opacity="0.12"/>
+      <circle cx="704" cy="182" r="120" fill="#ffffff" opacity="0.08"/>
+      <rect x="46" y="54" width="120" height="18" rx="9" fill="#ffffff" opacity="0.7"/>
+      <rect x="46" y="92" width="430" height="16" rx="8" fill="#ffffff" opacity="0.28"/>
+      <rect x="46" y="126" width="300" height="16" rx="8" fill="#ffffff" opacity="0.2"/>
+      <rect x="46" y="174" width="230" height="22" rx="11" fill="#ffffff" opacity="0.75"/>
     </svg>
   `);
 
   const image = await sharp(svg).png().toBuffer();
   return createPassAssetsFromImage(image);
+}
+
+export async function addUpcAStripAsset(assets: PassAssets, value: string): Promise<PassAssets> {
+  const strip2x = await renderUpcAStrip(value, 750, 246);
+
+  return {
+    ...assets,
+    "strip.png": await sharp(strip2x).resize({ width: 375, height: 123, fit: "fill" }).png().toBuffer(),
+    "strip@2x.png": strip2x
+  };
+}
+
+async function renderUpcAStrip(value: string, width: number, height: number): Promise<Buffer> {
+  const barcode = await renderBarcode({
+    bcid: "upca",
+    text: value,
+    scaleX: 6,
+    scaleY: 2,
+    height: 22,
+    includetext: false,
+    backgroundcolor: "FFFFFF",
+    paddingwidth: 8,
+    paddingheight: 6
+  });
+  const metadata = await sharp(barcode).metadata();
+
+  return sharp({
+    create: {
+      width,
+      height,
+      channels: 4,
+      background: { r: 255, g: 255, b: 255, alpha: 1 }
+    }
+  })
+    .composite([
+      {
+        input: barcode,
+        left: Math.floor((width - (metadata.width ?? width)) / 2),
+        top: Math.floor((height - (metadata.height ?? height)) / 2)
+      }
+    ])
+    .png()
+    .toBuffer();
 }
 
 async function resizeImage(

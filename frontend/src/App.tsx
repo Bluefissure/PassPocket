@@ -5,6 +5,7 @@ const maxImageBytes = 5 * 1024 * 1024;
 const barcodeFormats = [
   { label: "QR Code", value: "PKBarcodeFormatQR" },
   { label: "Code 128", value: "PKBarcodeFormatCode128" },
+  { label: "UPC-A (image)", value: "UPC_A" },
   { label: "PDF417", value: "PKBarcodeFormatPDF417" },
   { label: "Aztec", value: "PKBarcodeFormatAztec" }
 ];
@@ -12,7 +13,8 @@ const barcodeFormats = [
 export function App() {
   const [cardImage, setCardImage] = useState<File | null>(null);
   const [cardName, setCardName] = useState("");
-  const [cardNumber, setCardNumber] = useState("");
+  const [barcodeValue, setBarcodeValue] = useState("");
+  const [displayMemberId, setDisplayMemberId] = useState("");
   const [barcodeFormat, setBarcodeFormat] = useState(barcodeFormats[0].value);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
@@ -20,8 +22,8 @@ export function App() {
   const [previewUrl, setPreviewUrl] = useState("");
 
   const canSubmit = useMemo(
-    () => Boolean(cardImage && cardName.trim() && cardNumber.trim() && !isSubmitting),
-    [cardImage, cardName, cardNumber, isSubmitting]
+    () => Boolean(cardName.trim() && barcodeValue.trim() && !isSubmitting),
+    [cardName, barcodeValue, isSubmitting]
   );
 
   useEffect(() => {
@@ -41,15 +43,13 @@ export function App() {
     setError("");
     setSuccess("");
 
-    if (!cardImage) {
-      setError("Choose a card image.");
-      return;
-    }
-
     const formData = new FormData();
-    formData.append("cardImage", cardImage);
+    if (cardImage) {
+      formData.append("cardImage", cardImage);
+    }
     formData.append("cardName", cardName);
-    formData.append("cardNumber", cardNumber);
+    formData.append("barcodeValue", barcodeValue);
+    formData.append("displayMemberId", displayMemberId);
     formData.append("barcodeFormat", barcodeFormat);
 
     setIsSubmitting(true);
@@ -89,9 +89,8 @@ export function App() {
 
         <form className="pass-form" onSubmit={handleSubmit}>
           <label>
-            <span>Card image</span>
+            <span>Card image (optional)</span>
             <input
-              required
               type="file"
               accept="image/*"
               onChange={(event) => {
@@ -137,14 +136,25 @@ export function App() {
           </label>
 
           <label>
-            <span>Card number</span>
+            <span>Barcode value</span>
             <input
               required
               maxLength={120}
               type="text"
-              value={cardNumber}
-              onChange={(event) => setCardNumber(event.currentTarget.value)}
-              placeholder="1234 5678 9012"
+              value={barcodeValue}
+              onChange={(event) => setBarcodeValue(event.currentTarget.value)}
+              placeholder="Enter barcode value"
+            />
+          </label>
+
+          <label>
+            <span>Member ID (display)</span>
+            <input
+              maxLength={120}
+              type="text"
+              value={displayMemberId}
+              onChange={(event) => setDisplayMemberId(event.currentTarget.value)}
+              placeholder="Gold member"
             />
           </label>
 

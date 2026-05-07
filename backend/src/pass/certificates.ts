@@ -19,10 +19,15 @@ export async function loadCertificates(config: AppConfig): Promise<PassCertifica
     readFile(config.wwdrPath)
   ]);
 
-  return {
+  const certificates: PassCertificates = {
     signerCert,
     signerKey,
-    wwdr,
-    signerKeyPassphrase: config.certPassword
+    wwdr
   };
+
+  if (config.certPassword) {
+    certificates.signerKeyPassphrase = config.certPassword;
+  }
+
+  return certificates;
 }

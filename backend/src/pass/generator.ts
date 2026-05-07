@@ -1,4 +1,4 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
@@ -11,21 +11,24 @@ export const barcodeFormats = [
   "PKBarcodeFormatQR",
   "PKBarcodeFormatCode128",
   "PKBarcodeFormatPDF417",
-  "PKBarcodeFormatAztec"
+  "PKBarcodeFormatAztec",
+  "UPC_A"
 ] as const;
 
 export type BarcodeFormat = (typeof barcodeFormats)[number];
 
 export type CreatePassInput = {
   cardName: string;
-  cardNumber: string;
+  barcodeValue: string;
+  displayMemberId: string;
   barcodeFormat: BarcodeFormat;
   assets: PassAssets;
 };
 
 export async function createWalletPass(input: CreatePassInput, config: AppConfig): Promise<Buffer> {
   const certificates = await loadCertificates(config);
-  const modelDir = await mkdtemp(path.join(tmpdir(), "wallet-pass-"));
+  const modelDir = path.join(tmpdir(), `wallet-pass-${randomUUID()}.pass`);
+  await mkdir(modelDir);
 
   try {
     await writeFile(path.join(modelDir, "pass.json"), JSON.stringify(createPassJson(input, config), null, 2));
@@ -39,12 +42,14 @@ export async function createWalletPass(input: CreatePassInput, config: AppConfig
       certificates
     });
 
-    pass.setBarcodes({
-      message: input.cardNumber,
-      format: input.barcodeFormat,
-      messageEncoding: "iso-8859-1",
-      altText: input.cardNumber
-    });
+    if (input.barcodeFormat !== "UPC_A") {
+      pass.setBarcodes({
+        message: input.barcodeValue,
+        format: input.barcodeFormat,
+        messageEncoding: "iso-8859-1",
+        altText: input.barcodeValue
+      });
+    }
 
     return pass.getAsBuffer();
   } finally {
@@ -53,7 +58,17 @@ export async function createWalletPass(input: CreatePassInput, config: AppConfig
 }
 
 function createPassJson(input: CreatePassInput, config: AppConfig) {
-  const description = `${input.cardName} membership card`;
+  const description = input.cardName;
+  const primaryFields =
+    input.barcodeFormat === "UPC_A"
+      ? []
+      : [
+          {
+            key: "cardName",
+            label: "CARD",
+            value: input.cardName
+          }
+        ];
 
   return {
     formatVersion: 1,
@@ -68,18 +83,12 @@ function createPassJson(input: CreatePassInput, config: AppConfig) {
     labelColor: "rgb(71, 85, 105)",
     sharingProhibited: true,
     storeCard: {
-      primaryFields: [
-        {
-          key: "cardName",
-          label: "CARD",
-          value: input.cardName
-        }
-      ],
+      primaryFields,
       secondaryFields: [
         {
           key: "cardNumber",
-          label: "MEMBER NUMBER",
-          value: input.cardNumber
+          label: "MEMBER ID",
+          value: input.displayMemberId
         }
       ]
     }
