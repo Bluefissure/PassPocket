@@ -16,7 +16,7 @@ const app = Fastify({
 await app.register(multipart, {
   limits: {
     fileSize: 5 * 1024 * 1024,
-    files: 1,
+    files: 2,
     fields: 4,
     fieldSize: 512
   }

@@ -11,7 +11,8 @@ const barcodeFormats = [
 ];
 
 export function App() {
-  const [cardImage, setCardImage] = useState<File | null>(null);
+  const [logoImage, setLogoImage] = useState<File | null>(null);
+  const [stripImage, setStripImage] = useState<File | null>(null);
   const [cardName, setCardName] = useState("");
   const [barcodeValue, setBarcodeValue] = useState("");
   const [displayMemberId, setDisplayMemberId] = useState("");
@@ -19,24 +20,39 @@ export function App() {
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [previewUrl, setPreviewUrl] = useState("");
+  const [logoPreviewUrl, setLogoPreviewUrl] = useState("");
+  const [stripPreviewUrl, setStripPreviewUrl] = useState("");
 
   const canSubmit = useMemo(
     () => Boolean(cardName.trim() && barcodeValue.trim() && !isSubmitting),
     [cardName, barcodeValue, isSubmitting]
   );
+  const selectedBarcodeFormat = barcodeFormats.find((format) => format.value === barcodeFormat)?.label ?? "QR Code";
+  const displayValue = displayMemberId.trim() || barcodeValue.trim() || "Member detail";
 
   useEffect(() => {
-    if (!cardImage) {
-      setPreviewUrl("");
+    if (!logoImage) {
+      setLogoPreviewUrl("");
       return;
     }
 
-    const nextPreviewUrl = URL.createObjectURL(cardImage);
-    setPreviewUrl(nextPreviewUrl);
+    const nextPreviewUrl = URL.createObjectURL(logoImage);
+    setLogoPreviewUrl(nextPreviewUrl);
 
     return () => URL.revokeObjectURL(nextPreviewUrl);
-  }, [cardImage]);
+  }, [logoImage]);
+
+  useEffect(() => {
+    if (!stripImage) {
+      setStripPreviewUrl("");
+      return;
+    }
+
+    const nextPreviewUrl = URL.createObjectURL(stripImage);
+    setStripPreviewUrl(nextPreviewUrl);
+
+    return () => URL.revokeObjectURL(nextPreviewUrl);
+  }, [stripImage]);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -44,8 +60,11 @@ export function App() {
     setSuccess("");
 
     const formData = new FormData();
-    if (cardImage) {
-      formData.append("cardImage", cardImage);
+    if (logoImage) {
+      formData.append("logoImage", logoImage);
+    }
+    if (stripImage) {
+      formData.append("stripImage", stripImage);
     }
     formData.append("cardName", cardName);
     formData.append("barcodeValue", barcodeValue);
@@ -76,114 +95,312 @@ export function App() {
 
   return (
     <main className="app-shell">
-      <section className="workspace">
+      <section className="workspace" aria-labelledby="page-title">
         <header className="page-header">
-          <div>
-            <p className="eyebrow">Self-hosted MVP</p>
-            <h1>PassPocket</h1>
+          <div className="brand-lockup">
+            <div>
+              <p className="eyebrow">Wallet Pass Generator</p>
+              <h1 id="page-title">PassPocket</h1>
+              <p className="page-intro">
+                Convert membership card details into a signed Apple Wallet pass with a focused, reviewable workflow.
+              </p>
+            </div>
           </div>
-          <a className="demo-link" href="/demo.pkpass">
+          <a className="secondary-action" href="/demo.pkpass">
             Download demo pass
           </a>
         </header>
 
-        <form className="pass-form" onSubmit={handleSubmit}>
-          <label>
-            <span>Card image (optional)</span>
-            <input
-              type="file"
-              accept="image/*"
-              onChange={(event) => {
-                const nextFile = event.currentTarget.files?.[0] ?? null;
-                setError("");
-                setSuccess("");
+        <div className="product-grid">
+          <form className="pass-form panel" onSubmit={handleSubmit}>
+            <div className="panel-header">
+              <div>
+                <p className="section-kicker">Pass details</p>
+                <h2>Create a new Wallet pass</h2>
+              </div>
+              <span className="status-pill">{isSubmitting ? "Generating" : "Ready"}</span>
+            </div>
 
-                if (!nextFile) {
-                  setCardImage(null);
-                  return;
-                }
+            <div className="upload-grid">
+              <label className="upload-zone">
+                <input
+                  type="file"
+                  accept="image/*"
+                  onChange={(event) => {
+                    const nextFile = event.currentTarget.files?.[0] ?? null;
+                    setError("");
+                    setSuccess("");
 
-                const validationError = validateCardImage(nextFile);
-                if (validationError) {
-                  setCardImage(null);
-                  event.currentTarget.value = "";
-                  setError(validationError);
-                  return;
-                }
+                    if (!nextFile) {
+                      setLogoImage(null);
+                      return;
+                    }
 
-                setCardImage(nextFile);
-              }}
-            />
-          </label>
+                    const validationError = validateImage(nextFile, "Logo image");
+                    if (validationError) {
+                      setLogoImage(null);
+                      event.currentTarget.value = "";
+                      setError(validationError);
+                      return;
+                    }
 
-          {previewUrl ? (
-            <figure className="image-preview">
-              <img src={previewUrl} alt="Selected membership card preview" />
-              <figcaption>{cardImage?.name}</figcaption>
-            </figure>
-          ) : null}
+                    setLogoImage(nextFile);
+                  }}
+                />
+                <span className="upload-icon" aria-hidden="true">
+                  ↑
+                </span>
+                <span className="field-label">Logo image</span>
+                <span className="field-help">
+                  Header image beside the title.
+                </span>
+                <span className={logoImage ? "upload-status selected" : "upload-status"}>
+                  {logoImage ? logoImage.name : "No file selected"}
+                </span>
+              </label>
 
-          <label>
-            <span>Card name</span>
-            <input
-              required
-              maxLength={120}
-              type="text"
-              value={cardName}
-              onChange={(event) => setCardName(event.currentTarget.value)}
-              placeholder="Library Card"
-            />
-          </label>
+              <label className="upload-zone">
+                <input
+                  type="file"
+                  accept="image/*"
+                  onChange={(event) => {
+                    const nextFile = event.currentTarget.files?.[0] ?? null;
+                    setError("");
+                    setSuccess("");
 
-          <label>
-            <span>Barcode value</span>
-            <input
-              required
-              maxLength={120}
-              type="text"
-              value={barcodeValue}
-              onChange={(event) => setBarcodeValue(event.currentTarget.value)}
-              placeholder="Enter barcode value"
-            />
-          </label>
+                    if (!nextFile) {
+                      setStripImage(null);
+                      return;
+                    }
 
-          <label>
-            <span>Member ID (display)</span>
-            <input
-              maxLength={120}
-              type="text"
-              value={displayMemberId}
-              onChange={(event) => setDisplayMemberId(event.currentTarget.value)}
-              placeholder="Gold member"
-            />
-          </label>
+                    const validationError = validateImage(nextFile, "Background image");
+                    if (validationError) {
+                      setStripImage(null);
+                      event.currentTarget.value = "";
+                      setError(validationError);
+                      return;
+                    }
 
-          <label>
-            <span>Barcode format</span>
-            <select value={barcodeFormat} onChange={(event) => setBarcodeFormat(event.currentTarget.value)}>
-              {barcodeFormats.map((format) => (
-                <option key={format.value} value={format.value}>
-                  {format.label}
-                </option>
-              ))}
-            </select>
-          </label>
+                    setStripImage(nextFile);
+                  }}
+                />
+                <span className="upload-icon" aria-hidden="true">
+                  ↑
+                </span>
+                <span className="field-label">Background image</span>
+                <span className="field-help">
+                  Wide strip behind the card text.
+                </span>
+                <span className={stripImage ? "upload-status selected" : "upload-status"}>
+                  {stripImage ? stripImage.name : "No file selected"}
+                </span>
+              </label>
+            </div>
 
-          {error ? <p className="error-message">{error}</p> : null}
-          {success ? <p className="success-message">{success}</p> : null}
+            <div className="field-grid">
+              <label className="field">
+                <span className="field-label">Card name</span>
+                <input
+                  required
+                  maxLength={120}
+                  type="text"
+                  value={cardName}
+                  onChange={(event) => setCardName(event.currentTarget.value)}
+                  placeholder="Library Card"
+                />
+              </label>
 
-          <button type="submit" disabled={!canSubmit}>
-            {isSubmitting ? "Creating pass..." : "Create .pkpass"}
-          </button>
-        </form>
+              <label className="field">
+                <span className="field-label">Barcode value</span>
+                <input
+                  required
+                  maxLength={120}
+                  type="text"
+                  value={barcodeValue}
+                  onChange={(event) => setBarcodeValue(event.currentTarget.value)}
+                  placeholder="Enter barcode value"
+                />
+                <span className="field-help">This is encoded into the Wallet barcode.</span>
+              </label>
+
+              <label className="field">
+                <span className="field-label">Member ID display</span>
+                <input
+                  maxLength={120}
+                  type="text"
+                  value={displayMemberId}
+                  onChange={(event) => setDisplayMemberId(event.currentTarget.value)}
+                  placeholder="Gold member"
+                />
+                <span className="field-help">Optional. If blank, the barcode value is shown.</span>
+              </label>
+
+              <label className="field">
+                <span className="field-label">Barcode format</span>
+                <select value={barcodeFormat} onChange={(event) => setBarcodeFormat(event.currentTarget.value)}>
+                  {barcodeFormats.map((format) => (
+                    <option key={format.value} value={format.value}>
+                      {format.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+
+            {error ? (
+              <p className="notice notice-error" role="alert">
+                {error}
+              </p>
+            ) : null}
+            {success ? (
+              <p className="notice notice-success" role="status">
+                {success}
+              </p>
+            ) : null}
+
+            <div className="form-footer">
+              <p className="submit-hint">
+                {!canSubmit && !isSubmitting ? "Add a card name and barcode value to continue." : "Pass output downloads as card.pkpass."}
+              </p>
+              <button className="primary-button" type="submit" disabled={!canSubmit}>
+                {isSubmitting ? (
+                  <>
+                    <span className="spinner" aria-hidden="true" />
+                    Creating pass
+                  </>
+                ) : (
+                  "Create pass"
+                )}
+              </button>
+            </div>
+          </form>
+
+          <aside className="preview-stack" aria-label="Pass preview">
+            <section className="wallet-preview panel">
+              <div className="panel-header compact">
+                <div>
+                  <p className="section-kicker">Live preview</p>
+                  <h2>Wallet card</h2>
+                </div>
+              </div>
+
+              <div className="wallet-device-frame">
+                <div className="wallet-pass-card">
+                  <div className="wallet-pass-header">
+                    {logoPreviewUrl ? (
+                      <div className="wallet-pass-logo" aria-hidden="true">
+                        <img src={logoPreviewUrl} alt="" />
+                      </div>
+                    ) : null}
+                    <strong>{cardName.trim() || "Card name"}</strong>
+                  </div>
+
+                  <div
+                    className={
+                      barcodeFormat === "UPC_A"
+                        ? "wallet-strip barcode-strip"
+                        : "wallet-strip"
+                    }
+                  >
+                    {barcodeFormat === "UPC_A" ? (
+                      <WalletBarcode format={barcodeFormat} />
+                    ) : stripPreviewUrl ? (
+                      <img src={stripPreviewUrl} alt="Selected membership card background preview" />
+                    ) : null}
+
+                    {barcodeFormat !== "UPC_A" ? (
+                      <div className="wallet-primary-field">
+                        <strong>{cardName.trim() || "Card name"}</strong>
+                      </div>
+                    ) : null}
+                  </div>
+
+                  <div className="wallet-secondary-field">
+                    <span>MEMBER ID</span>
+                    <strong>{displayValue}</strong>
+                  </div>
+
+                  {barcodeFormat !== "UPC_A" ? (
+                    <div className="wallet-barcode-zone">
+                      <WalletBarcode format={barcodeFormat} />
+                    </div>
+                  ) : null}
+                </div>
+              </div>
+
+              <dl className="preview-meta">
+                <div>
+                  <dt>Barcode</dt>
+                  <dd>{barcodeValue.trim() || "Waiting for value"}</dd>
+                </div>
+                <div>
+                  <dt>Format</dt>
+                  <dd>{selectedBarcodeFormat}</dd>
+                </div>
+                {logoImage ? (
+                  <div>
+                    <dt>Logo</dt>
+                    <dd>{logoImage.name}</dd>
+                  </div>
+                ) : null}
+                {stripImage ? (
+                  <div>
+                    <dt>Background</dt>
+                    <dd>{stripImage.name}</dd>
+                  </div>
+                ) : null}
+              </dl>
+            </section>
+          </aside>
+        </div>
       </section>
     </main>
   );
 }
 
-function validateCardImage(file: File): string {
-  if (!file.type.startsWith("image/")) return "Choose an image file.";
-  if (file.size > maxImageBytes) return "Card image must be 5 MB or smaller.";
+function WalletBarcode({ format }: { format: string }) {
+  if (format === "PKBarcodeFormatQR" || format === "PKBarcodeFormatAztec") {
+    return (
+      <div className="barcode-preview square-code" aria-label={`${format === "PKBarcodeFormatQR" ? "QR" : "Aztec"} barcode placeholder`}>
+        <span className="finder top-left" />
+        <span className="finder top-right" />
+        <span className="finder bottom-left" />
+        {Array.from({ length: 121 }, (_, index) => {
+          const row = Math.floor(index / 11);
+          const column = index % 11;
+          const inFinder =
+            (row < 4 && column < 4) ||
+            (row < 4 && column > 6) ||
+            (row > 6 && column < 4);
+          const filled = !inFinder && (row * 3 + column * 5 + row * column) % 7 < 3;
+          return <span key={index} className={filled ? "module filled" : "module"} />;
+        })}
+      </div>
+    );
+  }
+
+  if (format === "PKBarcodeFormatPDF417") {
+    return (
+      <div className="barcode-preview pdf417-code" aria-label="PDF417 barcode placeholder">
+        {Array.from({ length: 72 }, (_, index) => (
+          <span key={index} className={(index * 3) % 7 < 4 ? "filled" : ""} />
+        ))}
+      </div>
+    );
+  }
+
+  return (
+    <div className="barcode-preview linear-code" aria-label="Linear barcode placeholder">
+      {Array.from({ length: 46 }, (_, index) => (
+        <span key={index} style={{ width: `${((index * 5) % 4) + 2}px` }} />
+      ))}
+    </div>
+  );
+}
+
+function validateImage(file: File, label: string): string {
+  if (!file.type.startsWith("image/")) return `${label} must be an image file.`;
+  if (file.size > maxImageBytes) return `${label} must be 5 MB or smaller.`;
   return "";
 }
 

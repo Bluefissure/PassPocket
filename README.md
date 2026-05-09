@@ -1,74 +1,48 @@
 # PassPocket
 
-MVP self-hosted Apple Wallet pass generator. Users can upload a photo of a physical membership card, enter a card name, barcode value, and optional display member ID, then download a signed `.pkpass` file.
+Self-hosted wallet pass generator. PassPocket creates signed Apple Wallet `.pkpass` files from card details, optional logo/background images, and a barcode value.
 
-The first certificate smoke test is `GET /demo.pkpass`. Test that on iPhone Safari before debugging uploaded-image passes.
+## Features
 
-## Scope
-
-Implemented:
-
-- Fastify API with `GET /health`, `GET /demo.pkpass`, and `POST /api/create-pass`
-- Vite React form for optional image upload, card details, barcode format, and `.pkpass` download
-- `passkit-generator` signing with mounted certificate files
-- `sharp` image resizing/cropping for Wallet assets
+- React/Vite frontend for creating and previewing passes
+- Fastify backend with signed `.pkpass` generation
+- Separate logo and strip/background image uploads
+- QR, Code 128, PDF417, Aztec, and UPC-A support
 - Docker Compose deployment
 
-Not implemented:
+## Certificates
 
-- User accounts
-- OCR
-- Push updates
-- Google Wallet
-- Uploaded image persistence
-
-## Apple Developer Setup
-
-1. In Apple Developer, create a Pass Type ID, for example `pass.com.example.passpocket`.
-2. Create a Pass Type ID certificate for that Pass Type ID.
-3. Install the certificate in Keychain Access and export it as a `.p12`.
-4. Convert the `.p12` into PEM files:
+Create an Apple Pass Type ID and certificate, then export/convert the certificate files:
 
 ```bash
 openssl pkcs12 -in pass-cert.p12 -clcerts -nokeys -out signerCert.pem
 openssl pkcs12 -in pass-cert.p12 -nocerts -out signerKey.pem
-```
-
-If you want an unencrypted key for unattended local development:
-
-```bash
-openssl rsa -in signerKey.pem -out signerKey.pem
-```
-
-5. Download the Apple Worldwide Developer Relations certificate from Apple and convert it to PEM if needed:
-
-```bash
 openssl x509 -inform DER -in AppleWWDRCAG4.cer -out wwdr.pem
 ```
 
-Put these files in `PassPocket/certs/` for Docker Compose:
+Put these files in `certs/`:
 
 - `signerCert.pem`
 - `signerKey.pem`
 - `wwdr.pem`
 
-Never commit certificate or private key files. The repository ignores `certs/`.
+Never commit certificates or private keys.
 
-## Environment Variables
+## Environment
 
 Backend variables:
 
-- `PASS_TYPE_ID`: Apple Pass Type ID, such as `pass.com.example.passpocket`
-- `TEAM_ID`: Apple Developer Team ID
-- `ORGANIZATION_NAME`: Displayed pass organization name
-- `CERT_PATH`: Path to `signerCert.pem`
-- `KEY_PATH`: Path to `signerKey.pem`
-- `WWDR_PATH`: Path to Apple WWDR PEM certificate
-- `CERT_PASSWORD`: Optional private key passphrase
-- `PORT`: Optional, defaults to `3000`
-- `HOST`: Optional, defaults to `0.0.0.0`
+- `PASS_TYPE_ID`
+- `TEAM_ID`
+- `ORGANIZATION_NAME`
+- `CERT_PATH`
+- `KEY_PATH`
+- `WWDR_PATH`
+- `CERT_PASSWORD` optional
+- `PORT` optional, defaults to `3000`
+- `HOST` optional, defaults to `0.0.0.0`
 
-For Docker Compose, create `PassPocket/.env`:
+For Docker Compose, create `.env` in the repo root:
 
 ```env
 PASS_TYPE_ID=pass.com.example.passpocket
@@ -77,12 +51,12 @@ ORGANIZATION_NAME=PassPocket
 CERT_PASSWORD=
 ```
 
-## Local Development
+## Development
 
-Install dependencies in each app:
+Install dependencies:
 
 ```bash
-cd PassPocket/backend
+cd backend
 npm install
 
 cd ../frontend
@@ -92,7 +66,7 @@ npm install
 Run the backend:
 
 ```bash
-cd PassPocket/backend
+cd backend
 CERT_PATH=../certs/signerCert.pem \
 KEY_PATH=../certs/signerKey.pem \
 WWDR_PATH=../certs/wwdr.pem \
@@ -104,23 +78,19 @@ npm run dev
 Run the frontend:
 
 ```bash
-cd PassPocket/frontend
+cd frontend
 npm run dev
 ```
 
-Open `http://localhost:5173`. The Vite dev server proxies `/api`, `/health`, and `/demo.pkpass` to `http://localhost:3000`.
+Open `http://localhost:5173`. Vite proxies `/api`, `/health`, and `/demo.pkpass` to `http://localhost:3000`.
 
-## Docker Compose
-
-From `PassPocket/`:
+## Docker
 
 ```bash
 docker compose up --build
 ```
 
 Open `http://localhost:8080`.
-
-The frontend container serves static files with nginx and proxies pass-generation routes to the backend service. Certificates are mounted read-only from `./certs` into `/run/certs`.
 
 ## API
 
@@ -132,21 +102,25 @@ The frontend container serves static files with nginx and proxies pass-generatio
 
 `GET /demo.pkpass`
 
-Returns a static signed demo pass. Use iPhone Safari for the first end-to-end signing test.
+Returns a signed demo pass. Test this on iPhone Safari when checking certificate setup.
 
 `POST /api/create-pass`
 
 Multipart fields:
 
-- `cardImage`: optional image file, 5 MB max
-- `cardName`: string, 120 characters max
-- `barcodeValue`: string, 120 characters max
-- `displayMemberId`: optional string, 120 characters max. If omitted, the barcode value is displayed.
-- `barcodeFormat`: one of `PKBarcodeFormatQR`, `PKBarcodeFormatCode128`, `PKBarcodeFormatPDF417`, `PKBarcodeFormatAztec`, `UPC_A`
+- `logoImage`: optional image file, 5 MB max
+- `stripImage`: optional background image file, 5 MB max
+- `cardImage`: legacy image field, 5 MB max, used for both logo and strip
+- `cardName`: required, 120 characters max
+- `barcodeValue`: required, 120 characters max
+- `displayMemberId`: optional, 120 characters max
+- `barcodeFormat`: `PKBarcodeFormatQR`, `PKBarcodeFormatCode128`, `PKBarcodeFormatPDF417`, `PKBarcodeFormatAztec`, or `UPC_A`
 
-`UPC_A` is rendered into the pass strip image because Apple Wallet does not support UPC-A as a native pass barcode format.
-
-Response headers:
+Response:
 
 - `Content-Type: application/vnd.apple.pkpass`
 - `Content-Disposition: attachment; filename="card.pkpass"`
+
+## AI Authorship
+
+No human-written application code is claimed in this repository. The code was generated by Codex, an AI coding agent.

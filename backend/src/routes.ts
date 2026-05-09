@@ -1,7 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import { getConfig } from "./config.js";
 import { barcodeFormats, createWalletPass, type BarcodeFormat } from "./pass/generator.js";
-import { addUpcAStripAsset, createDemoAssets, createPassAssetsFromImage } from "./pass/assets.js";
+import { addUpcAStripAsset, createDemoAssets, createPassAssetsFromImages } from "./pass/assets.js";
 
 const maxImageBytes = 5 * 1024 * 1024;
 const maxTextLength = 120;
@@ -33,33 +33,54 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
   });
 
   app.post("/api/create-pass", async (request, reply) => {
-    let imageBuffer: Buffer | undefined;
-    let imageMimeType: string | undefined;
-    let imageTruncated = false;
+    const imageFiles: Partial<Record<"logoImage" | "stripImage", UploadedImage>> = {};
     const fields: Record<string, string> = {};
 
     for await (const part of request.parts()) {
       if (part.type === "file") {
-        if (part.fieldname !== "cardImage") {
+        if (part.fieldname === "cardImage") {
+          if (imageFiles.logoImage || imageFiles.stripImage) {
+            part.file.resume();
+            return reply.code(400).send({ error: "cardImage cannot be combined with logoImage or stripImage." });
+          }
+
+          const legacyImage = {
+            fieldName: "stripImage" as const,
+            mimeType: part.mimetype,
+            buffer: await part.toBuffer(),
+            truncated: Boolean(part.file.truncated)
+          };
+          imageFiles.logoImage = { ...legacyImage, fieldName: "logoImage" };
+          imageFiles.stripImage = legacyImage;
+          continue;
+        }
+
+        const imageField = normalizeImageFieldName(part.fieldname);
+        if (!imageField) {
           part.file.resume();
           continue;
         }
 
-        if (imageBuffer) {
+        if (imageFiles[imageField]) {
           part.file.resume();
-          return reply.code(400).send({ error: "Only one cardImage file is allowed." });
+          return reply.code(400).send({ error: `Only one ${imageField} file is allowed.` });
         }
 
-        imageMimeType = part.mimetype;
-        imageBuffer = await part.toBuffer();
-        imageTruncated = Boolean(part.file.truncated);
+        imageFiles[imageField] = {
+          fieldName: imageField,
+          mimeType: part.mimetype,
+          buffer: await part.toBuffer(),
+          truncated: Boolean(part.file.truncated)
+        };
       } else if (typeof part.value === "string") {
         fields[part.fieldname] = part.value.trim();
       }
     }
 
-    if (imageBuffer && !imageMimeType?.startsWith("image/")) {
-      return reply.code(400).send({ error: "cardImage must be an image file." });
+    for (const image of Object.values(imageFiles)) {
+      if (!image.mimeType.startsWith("image/")) {
+        return reply.code(400).send({ error: `${image.fieldName} must be an image file.` });
+      }
     }
 
     const cardName = validateTextField(fields.cardName, "cardName");
@@ -75,11 +96,16 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
     if (!barcodeValue.ok) return reply.code(400).send({ error: barcodeValue.error });
 
     try {
-      if (imageTruncated || (imageBuffer && imageBuffer.length > maxImageBytes)) {
-        return reply.code(413).send({ error: "cardImage must be 5 MB or smaller." });
+      for (const image of Object.values(imageFiles)) {
+        if (image.truncated || image.buffer.length > maxImageBytes) {
+          return reply.code(413).send({ error: `${image.fieldName} must be 5 MB or smaller.` });
+        }
       }
 
-      const assets = imageBuffer ? await createPassAssetsFromImage(imageBuffer) : await createDemoAssets();
+      const assets = await createPassAssetsFromImages({
+        logoImage: imageFiles.logoImage?.buffer,
+        stripImage: imageFiles.stripImage?.buffer
+      });
 
       const pass = await createWalletPass(
         {
@@ -104,6 +130,19 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
       return reply.code(500).send({ error: "Failed to create pass. Check the image and certificate configuration." });
     }
   });
+}
+
+type UploadedImage = {
+  fieldName: "logoImage" | "stripImage";
+  mimeType: string;
+  buffer: Buffer;
+  truncated: boolean;
+};
+
+function normalizeImageFieldName(fieldName: string): "logoImage" | "stripImage" | "" {
+  if (fieldName === "logoImage") return "logoImage";
+  if (fieldName === "stripImage") return "stripImage";
+  return "";
 }
 
 function safeErrorSummary(error: unknown): { name: string; message: string } {

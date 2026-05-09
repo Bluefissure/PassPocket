@@ -46,8 +46,7 @@ export async function createWalletPass(input: CreatePassInput, config: AppConfig
       pass.setBarcodes({
         message: input.barcodeValue,
         format: input.barcodeFormat,
-        messageEncoding: "iso-8859-1",
-        altText: input.barcodeValue
+        messageEncoding: "iso-8859-1"
       });
     }
 
@@ -65,7 +64,7 @@ function createPassJson(input: CreatePassInput, config: AppConfig) {
       : [
           {
             key: "cardName",
-            label: "CARD",
+            label: "",
             value: input.cardName
           }
         ];
