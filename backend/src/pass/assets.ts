@@ -3,46 +3,54 @@ import sharp from "sharp";
 
 export type PassAssets = Record<string, Buffer>;
 
-const transparentPixel = Buffer.from(
-  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAFgwJ/l2c9xQAAAABJRU5ErkJggg==",
-  "base64"
-);
+export type PassAssetImages = {
+  logoImage?: Buffer;
+  stripImage?: Buffer;
+};
+
+const defaultStripColor = "#1d1d1f";
 
 export async function createPassAssetsFromImage(image: Buffer): Promise<PassAssets> {
-  return {
-    "icon.png": await resizeImage(image, 29, 29, "cover"),
-    "icon@2x.png": await resizeImage(image, 58, 58, "cover"),
-    "logo.png": await resizeImage(image, 160, 50, "contain"),
-    "logo@2x.png": await resizeImage(image, 320, 100, "contain"),
-    "strip.png": await resizeImage(image, 375, 123, "cover"),
-    "strip@2x.png": await resizeImage(image, 750, 246, "cover"),
-    "thumbnail.png": await resizeImage(image, 90, 90, "cover"),
-    "thumbnail@2x.png": await resizeImage(image, 180, 180, "cover")
+  return createPassAssetsFromImages({
+    logoImage: image,
+    stripImage: image
+  });
+}
+
+export async function createPassAssetsFromImages(images: PassAssetImages): Promise<PassAssets> {
+  const logoImage = images.logoImage;
+  const stripImage = images.stripImage
+    ? await addStripTextTint(images.stripImage)
+    : await createSolidStripImage(defaultStripColor);
+  const assets: PassAssets = {
+    "icon.png": logoImage ? await resizeImage(logoImage, 29, 29, "cover") : await createTransparentPng(29, 29),
+    "icon@2x.png": logoImage ? await resizeImage(logoImage, 58, 58, "cover") : await createTransparentPng(58, 58),
+    "strip.png": await resizeImage(stripImage, 375, 123, "cover"),
+    "strip@2x.png": await resizeImage(stripImage, 750, 246, "cover")
   };
+
+  if (logoImage) {
+    assets["logo.png"] = await resizeImage(logoImage, 50, 50, "cover");
+    assets["logo@2x.png"] = await resizeImage(logoImage, 100, 100, "cover");
+    assets["thumbnail.png"] = await resizeImage(logoImage, 90, 90, "cover");
+    assets["thumbnail@2x.png"] = await resizeImage(logoImage, 180, 180, "cover");
+  }
+
+  return assets;
 }
 
 export async function createDemoAssets(): Promise<PassAssets> {
+  return createPassAssetsFromImages({});
+}
+
+async function createSolidStripImage(color: string): Promise<Buffer> {
   const svg = Buffer.from(`
     <svg width="750" height="246" viewBox="0 0 750 246" xmlns="http://www.w3.org/2000/svg">
-      <defs>
-        <linearGradient id="card" x1="0" x2="1" y1="0" y2="1">
-          <stop offset="0" stop-color="#0f766e"/>
-          <stop offset="1" stop-color="#164e63"/>
-        </linearGradient>
-      </defs>
-      <rect width="750" height="246" fill="#f8fafc"/>
-      <rect x="0" y="0" width="750" height="246" fill="url(#card)"/>
-      <circle cx="650" cy="42" r="86" fill="#ffffff" opacity="0.12"/>
-      <circle cx="704" cy="182" r="120" fill="#ffffff" opacity="0.08"/>
-      <rect x="46" y="54" width="120" height="18" rx="9" fill="#ffffff" opacity="0.7"/>
-      <rect x="46" y="92" width="430" height="16" rx="8" fill="#ffffff" opacity="0.28"/>
-      <rect x="46" y="126" width="300" height="16" rx="8" fill="#ffffff" opacity="0.2"/>
-      <rect x="46" y="174" width="230" height="22" rx="11" fill="#ffffff" opacity="0.75"/>
+      <rect width="750" height="246" fill="${color}"/>
     </svg>
   `);
 
-  const image = await sharp(svg).png().toBuffer();
-  return createPassAssetsFromImage(image);
+  return sharp(svg).png().toBuffer();
 }
 
 export async function addUpcAStripAsset(assets: PassAssets, value: string): Promise<PassAssets> {
@@ -88,6 +96,28 @@ async function renderUpcAStrip(value: string, width: number, height: number): Pr
     .toBuffer();
 }
 
+async function addStripTextTint(image: Buffer): Promise<Buffer> {
+  const metadata = await sharp(image).metadata();
+  const width = metadata.width ?? 750;
+  const height = metadata.height ?? 246;
+  const overlay = Buffer.from(`
+    <svg width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" xmlns="http://www.w3.org/2000/svg">
+      <rect width="${width}" height="${height}" fill="#000000" opacity="0.28"/>
+      <linearGradient id="field" x1="0" x2="0" y1="0" y2="1">
+        <stop offset="0" stop-color="#000000" stop-opacity="0"/>
+        <stop offset="0.45" stop-color="#000000" stop-opacity="0.12"/>
+        <stop offset="1" stop-color="#000000" stop-opacity="0.38"/>
+      </linearGradient>
+      <rect width="${width}" height="${height}" fill="url(#field)"/>
+    </svg>
+  `);
+
+  return sharp(image)
+    .composite([{ input: overlay, blend: "over" }])
+    .png()
+    .toBuffer();
+}
+
 async function resizeImage(
   image: Buffer,
   width: number,
@@ -106,6 +136,15 @@ async function resizeImage(
     .toBuffer();
 }
 
-export function emptyBackground(): Buffer {
-  return transparentPixel;
+async function createTransparentPng(width: number, height: number): Promise<Buffer> {
+  return sharp({
+    create: {
+      width,
+      height,
+      channels: 4,
+      background: { r: 255, g: 255, b: 255, alpha: 0 }
+    }
+  })
+    .png()
+    .toBuffer();
 }

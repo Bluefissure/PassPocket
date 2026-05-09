@@ -1,3 +1,7 @@
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { loadEnvFile } from "node:process";
+
 export type AppConfig = {
   port: number;
   host: string;
@@ -10,7 +14,18 @@ export type AppConfig = {
   certPassword?: string;
 };
 
+function loadLocalEnv(): void {
+  for (const envPath of [join(process.cwd(), ".env"), join(process.cwd(), "..", ".env")]) {
+    if (existsSync(envPath)) {
+      loadEnvFile(envPath);
+      return;
+    }
+  }
+}
+
 export function getConfig(): AppConfig {
+  loadLocalEnv();
+
   const certPassword = process.env.CERT_PASSWORD?.trim();
 
   return {
