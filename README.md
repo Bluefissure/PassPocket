@@ -114,7 +114,7 @@ Config QR payloads may be JSON, URL query parameters, or newline-delimited `key=
 
 After scanning, users confirm the parsed config. Backend Base URL is saved locally; API Key is loaded only into current runtime state and displayed only in masked form, such as `abcd••••wxyz`.
 
-The pass form can also scan a barcode image into Barcode value. When the browser detects a supported format, Barcode format is updated automatically; otherwise only Barcode value is filled.
+The pass form and Settings modal can scan QR codes with the device camera through `qr-scanner`. Pass QR scans fill Barcode value and select QR Code format. Config QR scans are parsed for Backend Base URL and API Key, then require confirmation before applying.
 
 ## Docker
 
