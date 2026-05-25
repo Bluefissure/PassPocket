@@ -12,6 +12,8 @@ services:
       KEY_PATH: /run/certs/signerKey.pem
       WWDR_PATH: /run/certs/wwdr.pem
       CERT_PASSWORD: ${CERT_PASSWORD:-}
+      BACKEND_API_KEYS: ${BACKEND_API_KEYS:-}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173,http://localhost:8080}
     volumes:
       - ./certs:/run/certs:ro
     ports:

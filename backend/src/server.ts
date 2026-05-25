@@ -8,7 +8,7 @@ const config = getConfig();
 const app = Fastify({
   logger: {
     level: process.env.LOG_LEVEL ?? "info",
-    redact: ["req.headers.authorization"]
+    redact: ["req.headers.authorization", "req.headers.x-api-key"]
   },
   bodyLimit: 6 * 1024 * 1024
 });

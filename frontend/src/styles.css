@@ -141,6 +141,37 @@ h2 {
   transform: translateY(-1px);
 }
 
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.settings-trigger {
+  cursor: pointer;
+}
+
+.icon-button {
+  display: inline-grid;
+  width: 42px;
+  min-height: 42px;
+  place-items: center;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 0;
+  color: var(--foreground);
+  background: rgba(255, 255, 255, 0.74);
+  box-shadow: 0 1px 1px rgba(17, 24, 39, 0.04);
+  font-size: 1.2rem;
+}
+
+.icon-button:hover {
+  border-color: var(--border-strong);
+  background: #ffffff;
+  box-shadow: var(--shadow-soft);
+  transform: translateY(-1px);
+}
+
 .product-grid {
   display: grid;
   grid-template-columns: minmax(0, 1.08fr) minmax(340px, 0.72fr);
@@ -672,6 +703,72 @@ select {
   font-weight: 650;
 }
 
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgba(17, 24, 39, 0.46);
+}
+
+.settings-modal {
+  display: grid;
+  gap: 20px;
+  width: min(640px, 100%);
+  max-height: calc(100vh - 40px);
+  overflow: auto;
+  border: 1px solid rgba(203, 213, 225, 0.92);
+  border-radius: 14px;
+  padding: 24px;
+  background: #ffffff;
+  box-shadow: 0 32px 90px rgba(17, 24, 39, 0.28);
+}
+
+.modal-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 18px;
+}
+
+.close-button {
+  display: inline-grid;
+  width: 40px;
+  min-height: 40px;
+  place-items: center;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 0;
+  color: var(--foreground);
+  background: var(--surface-soft);
+  font-size: 1.45rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.close-button:hover {
+  color: #ffffff;
+  background: var(--foreground);
+}
+
+.settings-grid {
+  display: grid;
+  gap: 16px;
+}
+
+.settings-actions {
+  display: grid;
+  grid-template-columns: minmax(170px, 220px) minmax(0, 1fr);
+  align-items: stretch;
+  gap: 12px;
+}
+
+.modal-link {
+  justify-self: start;
+}
+
 @keyframes spin {
   to {
     transform: rotate(360deg);
@@ -714,11 +811,17 @@ select {
     align-items: stretch;
   }
 
+  .header-actions {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
   h1 {
     font-size: 2.35rem;
   }
 
   .secondary-action,
+  .icon-button,
   .primary-button {
     width: 100%;
   }
@@ -732,8 +835,13 @@ select {
   }
 
   .pass-form,
-  .wallet-preview {
+  .wallet-preview,
+  .settings-modal {
     padding: 18px;
+  }
+
+  .settings-actions {
+    grid-template-columns: 1fr;
   }
 }
 
