@@ -1,4 +1,4 @@
-import type { FastifyInstance } from "fastify";
+import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { getConfig } from "./config.js";
 import { barcodeFormats, createWalletPass, type BarcodeFormat } from "./pass/generator.js";
 import { addUpcAStripAsset, createDemoAssets, createPassAssetsFromImages } from "./pass/assets.js";
@@ -7,6 +7,18 @@ const maxImageBytes = 5 * 1024 * 1024;
 const maxTextLength = 120;
 
 export async function registerRoutes(app: FastifyInstance): Promise<void> {
+  app.addHook("onRequest", async (request, reply) => {
+    handleCors(request, reply);
+
+    if (request.method === "OPTIONS") {
+      return reply.sent;
+    }
+
+    if (requiresApiKey(request) && !hasValidApiKey(request)) {
+      return reply.code(401).send({ error: "Unauthorized" });
+    }
+  });
+
   app.get("/health", async () => ({ ok: true }));
 
   app.get("/demo.pkpass", async (request, reply) => {
@@ -130,6 +142,46 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
       return reply.code(500).send({ error: "Failed to create pass. Check the image and certificate configuration." });
     }
   });
+}
+
+function handleCors(request: FastifyRequest, reply: FastifyReply): void {
+  const origin = request.headers.origin;
+  const { corsOrigins } = getConfig();
+  const originAllowed = Boolean(origin && corsOrigins.includes(origin));
+
+  if (originAllowed) {
+    reply.header("Access-Control-Allow-Origin", origin);
+    reply.header("Vary", "Origin");
+    reply.header("Access-Control-Allow-Headers", "Authorization, X-API-Key, Content-Type");
+    reply.header("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+  }
+
+  if (request.method === "OPTIONS") {
+    reply.code(originAllowed ? 204 : 403).send();
+  }
+}
+
+function requiresApiKey(request: FastifyRequest): boolean {
+  return request.method === "POST" && request.url === "/api/create-pass";
+}
+
+function hasValidApiKey(request: FastifyRequest): boolean {
+  const { backendApiKeys } = getConfig();
+  if (backendApiKeys.length === 0) return false;
+
+  const apiKey = readApiKey(request);
+  return Boolean(apiKey && backendApiKeys.includes(apiKey));
+}
+
+function readApiKey(request: FastifyRequest): string {
+  const authorization = request.headers.authorization;
+  if (authorization?.startsWith("Bearer ")) {
+    return authorization.slice("Bearer ".length).trim();
+  }
+
+  const apiKeyHeader = request.headers["x-api-key"];
+  if (Array.isArray(apiKeyHeader)) return apiKeyHeader[0]?.trim() ?? "";
+  return apiKeyHeader?.trim() ?? "";
 }
 
 type UploadedImage = {

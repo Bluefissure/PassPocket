@@ -12,6 +12,8 @@ export type AppConfig = {
   keyPath?: string;
   wwdrPath?: string;
   certPassword?: string;
+  backendApiKeys: string[];
+  corsOrigins: string[];
 };
 
 function loadLocalEnv(): void {
@@ -37,6 +39,16 @@ export function getConfig(): AppConfig {
     certPath: process.env.CERT_PATH,
     keyPath: process.env.KEY_PATH,
     wwdrPath: process.env.WWDR_PATH,
-    certPassword: certPassword || undefined
+    certPassword: certPassword || undefined,
+    backendApiKeys: parseCsvEnv(process.env.BACKEND_API_KEYS),
+    corsOrigins: parseCsvEnv(process.env.CORS_ORIGINS)
   };
+}
+
+function parseCsvEnv(value: string | undefined): string[] {
+  if (!value) return [];
+  return value
+    .split(",")
+    .map((item) => item.trim())
+    .filter(Boolean);
 }

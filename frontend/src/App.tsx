@@ -1,4 +1,6 @@
 import { FormEvent, useEffect, useMemo, useState } from "react";
+import { ApiClientError, apiFetch, buildApiUrl, testBackendConnection } from "./lib/apiClient";
+import { ClientConfig, loadClientConfig, saveClientConfig } from "./lib/config";
 
 const maxImageBytes = 5 * 1024 * 1024;
 
@@ -11,6 +13,11 @@ const barcodeFormats = [
 ];
 
 export function App() {
+  const [clientConfig, setClientConfig] = useState<ClientConfig>(() => loadClientConfig());
+  const [draftConfig, setDraftConfig] = useState<ClientConfig>(() => loadClientConfig());
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [connectionStatus, setConnectionStatus] = useState("");
+  const [testingConnection, setTestingConnection] = useState(false);
   const [logoImage, setLogoImage] = useState<File | null>(null);
   const [stripImage, setStripImage] = useState<File | null>(null);
   const [cardName, setCardName] = useState("");
@@ -54,6 +61,40 @@ export function App() {
     return () => URL.revokeObjectURL(nextPreviewUrl);
   }, [stripImage]);
 
+  useEffect(() => {
+    if (!settingsOpen) return;
+
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        setSettingsOpen(false);
+      }
+    }
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [settingsOpen]);
+
+  function updateConfig(nextConfig: ClientConfig) {
+    setDraftConfig(nextConfig);
+    setClientConfig(nextConfig);
+    saveClientConfig(nextConfig);
+    setConnectionStatus("");
+  }
+
+  async function handleTestConnection() {
+    setTestingConnection(true);
+    setConnectionStatus("");
+
+    try {
+      await testBackendConnection(clientConfig);
+      setConnectionStatus("Backend reachable.");
+    } catch (connectionError) {
+      setConnectionStatus(getConnectionErrorMessage(connectionError));
+    } finally {
+      setTestingConnection(false);
+    }
+  }
+
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError("");
@@ -73,7 +114,7 @@ export function App() {
 
     setIsSubmitting(true);
     try {
-      const response = await fetch("/api/create-pass", {
+      const response = await apiFetch(clientConfig, "/api/create-pass", {
         method: "POST",
         body: formData
       });
@@ -86,8 +127,8 @@ export function App() {
       const passBlob = await response.blob();
       triggerDownload(passBlob, "card.pkpass");
       setSuccess("Pass created. Check your downloads for card.pkpass.");
-    } catch {
-      setError("Could not create the pass. Check that the backend is running.");
+    } catch (submitError) {
+      setError(getSubmitErrorMessage(submitError, "Could not create the pass. Check that the backend is running."));
     } finally {
       setIsSubmitting(false);
     }
@@ -106,9 +147,11 @@ export function App() {
               </p>
             </div>
           </div>
-          <a className="secondary-action" href="/demo.pkpass">
-            Download demo pass
-          </a>
+          <div className="header-actions">
+            <button type="button" className="icon-button settings-trigger" aria-label="Open settings" onClick={() => setSettingsOpen(true)}>
+              <span aria-hidden="true">⚙</span>
+            </button>
+          </div>
         </header>
 
         <div className="product-grid">
@@ -354,6 +397,76 @@ export function App() {
           </aside>
         </div>
       </section>
+
+      {settingsOpen ? (
+        <div className="modal-backdrop" role="presentation" onMouseDown={() => setSettingsOpen(false)}>
+          <section
+            className="settings-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="settings-title"
+            onMouseDown={(event) => event.stopPropagation()}
+          >
+            <header className="modal-header">
+              <div>
+                <p className="section-kicker">Settings</p>
+                <h2 id="settings-title">Backend connection</h2>
+              </div>
+              <button type="button" className="close-button" aria-label="Close settings" onClick={() => setSettingsOpen(false)}>
+                ×
+              </button>
+            </header>
+
+            <div className="settings-grid">
+              <label className="field">
+                <span className="field-label">Backend Base URL</span>
+                <input
+                  type="url"
+                  value={draftConfig.backendBaseUrl}
+                  onChange={(event) =>
+                    updateConfig({
+                      ...draftConfig,
+                      backendBaseUrl: event.currentTarget.value
+                    })
+                  }
+                  placeholder="https://api.example.com"
+                />
+              </label>
+
+              <label className="field">
+                <span className="field-label">API Key / Bearer Token</span>
+                <input
+                  type="password"
+                  value={draftConfig.apiKey}
+                  onChange={(event) =>
+                    updateConfig({
+                      ...draftConfig,
+                      apiKey: event.currentTarget.value
+                    })
+                  }
+                  placeholder="Paste backend API key"
+                  autoComplete="off"
+                />
+              </label>
+            </div>
+
+            <div className="settings-actions">
+              <button className="primary-button" type="button" onClick={handleTestConnection} disabled={testingConnection}>
+                {testingConnection ? "Testing..." : "Test connection"}
+              </button>
+              {connectionStatus ? (
+                <p className={connectionStatus === "Backend reachable." ? "notice notice-success" : "notice notice-error"}>
+                  {connectionStatus}
+                </p>
+              ) : null}
+            </div>
+
+            <a className="secondary-action modal-link" href={buildApiUrl(clientConfig.backendBaseUrl, "/demo.pkpass")}>
+              Download demo pass
+            </a>
+          </section>
+        </div>
+      ) : null}
     </main>
   );
 }
@@ -402,6 +515,16 @@ function validateImage(file: File, label: string): string {
   if (!file.type.startsWith("image/")) return `${label} must be an image file.`;
   if (file.size > maxImageBytes) return `${label} must be 5 MB or smaller.`;
   return "";
+}
+
+function getConnectionErrorMessage(error: unknown): string {
+  if (error instanceof ApiClientError) return error.message;
+  return "Backend unreachable";
+}
+
+function getSubmitErrorMessage(error: unknown, fallback: string): string {
+  if (error instanceof ApiClientError) return error.message;
+  return fallback;
 }
 
 async function readError(response: Response): Promise<string> {

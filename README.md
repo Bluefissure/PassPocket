@@ -39,6 +39,8 @@ Backend variables:
 - `KEY_PATH`
 - `WWDR_PATH`
 - `CERT_PASSWORD` optional
+- `BACKEND_API_KEYS` comma-separated API keys allowed to call pass creation endpoints, such as `key1,key2`
+- `CORS_ORIGINS` comma-separated browser origins allowed to call the backend, such as `https://example.com,http://localhost:5173`
 - `PORT` optional, defaults to `3000`
 - `HOST` optional, defaults to `0.0.0.0`
 
@@ -49,6 +51,8 @@ PASS_TYPE_ID=pass.com.example.passpocket
 TEAM_ID=ABCDE12345
 ORGANIZATION_NAME=PassPocket
 CERT_PASSWORD=
+BACKEND_API_KEYS=change-me
+CORS_ORIGINS=http://localhost:5173,http://localhost:8080
 ```
 
 ## Development
@@ -72,6 +76,8 @@ KEY_PATH=../certs/signerKey.pem \
 WWDR_PATH=../certs/wwdr.pem \
 PASS_TYPE_ID=pass.com.example.passpocket \
 TEAM_ID=ABCDE12345 \
+BACKEND_API_KEYS=dev-key \
+CORS_ORIGINS=http://localhost:5173 \
 npm run dev
 ```
 
@@ -83,6 +89,7 @@ npm run dev
 ```
 
 Open `http://localhost:5173`. Vite proxies `/api`, `/health`, and `/demo.pkpass` to `http://localhost:3000`.
+In the frontend Settings modal, set Backend Base URL to `http://localhost:3000` or leave it empty when using the Vite proxy, and set API Key to one of `BACKEND_API_KEYS`.
 
 ## Docker
 
@@ -105,6 +112,8 @@ Open `http://localhost:8080`.
 Returns a signed demo pass. Test this on iPhone Safari when checking certificate setup.
 
 `POST /api/create-pass`
+
+Requires `Authorization: Bearer <key>` or `X-API-Key: <key>`.
 
 Multipart fields:
 
