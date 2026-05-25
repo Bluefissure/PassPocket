@@ -1,4 +1,5 @@
-import { ChangeEvent, FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import QrScanner from "qr-scanner";
 import { ApiClientError, apiFetch, testBackendConnection } from "./lib/apiClient";
 import { ClientConfig, loadClientConfig, maskApiKey, saveClientConfig } from "./lib/config";
 
@@ -17,47 +18,7 @@ type ScannedConfig = {
   apiKey: string;
 };
 
-type DetectedBarcode = {
-  format?: string;
-  rawValue?: string;
-};
-
-type BarcodeDetectorInstance = {
-  detect(image: ImageBitmapSource): Promise<DetectedBarcode[]>;
-};
-
-type BarcodeDetectorConstructor = {
-  new (options?: { formats?: string[] }): BarcodeDetectorInstance;
-  getSupportedFormats?: () => Promise<string[]>;
-};
-
-declare global {
-  interface Window {
-    BarcodeDetector?: BarcodeDetectorConstructor;
-  }
-}
-
-const appBarcodeFormatByDetectorFormat: Record<string, string> = {
-  aztec: "PKBarcodeFormatAztec",
-  code_128: "PKBarcodeFormatCode128",
-  pdf417: "PKBarcodeFormatPDF417",
-  qr_code: "PKBarcodeFormatQR",
-  upc_a: "UPC_A"
-};
-
-const preferredBarcodeDetectorFormats = [
-  "qr_code",
-  "code_128",
-  "upc_a",
-  "pdf417",
-  "aztec",
-  "ean_13",
-  "ean_8",
-  "code_39",
-  "codabar",
-  "data_matrix",
-  "itf"
-];
+type CameraScannerTarget = "barcode" | "config";
 
 export function App() {
   const [clientConfig, setClientConfig] = useState<ClientConfig>(() => loadClientConfig());
@@ -68,8 +29,10 @@ export function App() {
   const [downloadingDemoPass, setDownloadingDemoPass] = useState(false);
   const [pendingScannedConfig, setPendingScannedConfig] = useState<ScannedConfig | null>(null);
   const [configScanStatus, setConfigScanStatus] = useState("");
-  const configQrInputRef = useRef<HTMLInputElement | null>(null);
-  const barcodeScanInputRef = useRef<HTMLInputElement | null>(null);
+  const [configScanStatusKind, setConfigScanStatusKind] = useState<"success" | "error">("success");
+  const [cameraScannerTarget, setCameraScannerTarget] = useState<CameraScannerTarget | null>(null);
+  const [cameraScannerStatus, setCameraScannerStatus] = useState("");
+  const cameraScannerVideoRef = useRef<HTMLVideoElement | null>(null);
   const [logoImage, setLogoImage] = useState<File | null>(null);
   const [stripImage, setStripImage] = useState<File | null>(null);
   const [cardName, setCardName] = useState("");
@@ -128,6 +91,63 @@ export function App() {
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [settingsOpen]);
 
+  useEffect(() => {
+    if (!cameraScannerTarget) return;
+
+    const target = cameraScannerTarget;
+    const video = cameraScannerVideoRef.current;
+    if (!video) return;
+    const videoElement = video;
+
+    let scanner: QrScanner | null = null;
+    let stopped = false;
+    setCameraScannerStatus("Starting camera...");
+
+    async function startScanner() {
+      if (!window.isSecureContext) {
+        setCameraScannerStatus("Camera requires HTTPS or localhost.");
+        return;
+      }
+
+      if (!navigator.mediaDevices?.getUserMedia) {
+        setCameraScannerStatus("This browser does not expose camera access to the page.");
+        return;
+      }
+
+      const hasCamera = await QrScanner.hasCamera();
+      if (!hasCamera) {
+        setCameraScannerStatus("No camera was found on this device.");
+        return;
+      }
+
+      scanner = new QrScanner(
+        videoElement,
+        (scanResult: QrScanner.ScanResult) => {
+          if (stopped) return;
+          handleCameraQrResult(target, scanResult.data);
+        },
+        {
+          preferredCamera: "environment",
+          highlightScanRegion: true,
+          highlightCodeOutline: true,
+          returnDetailedScanResult: true
+        }
+      );
+
+      await scanner.start();
+      if (!stopped) setCameraScannerStatus("Point the camera at a QR code.");
+    }
+
+    startScanner().catch((scannerError) => {
+      if (!stopped) setCameraScannerStatus(getCameraScannerErrorMessage(scannerError));
+    });
+
+    return () => {
+      stopped = true;
+      scanner?.destroy();
+    };
+  }, [cameraScannerTarget]);
+
   function updateBackendBaseUrl(backendBaseUrl: string) {
     const nextConfig = {
       ...clientConfig,
@@ -148,55 +168,48 @@ export function App() {
     setClientConfig(nextConfig);
     setConnectionStatus("");
     setConfigScanStatus("");
+    setConfigScanStatusKind("success");
   }
 
   function handleClearApiKey() {
     updateRuntimeApiKey("");
   }
 
-  async function handleBarcodeScanFile(event: ChangeEvent<HTMLInputElement>) {
-    const file = event.currentTarget.files?.[0] ?? null;
-    event.currentTarget.value = "";
-    setError("");
-    setSuccess("");
-
-    if (!file) return;
-
-    try {
-      const scannedBarcode = await decodeBarcodeFromImage(file, preferredBarcodeDetectorFormats);
-      setBarcodeValue(scannedBarcode.rawValue);
-
-      const detectedFormat = scannedBarcode.format ? appBarcodeFormatByDetectorFormat[scannedBarcode.format] : "";
-      if (detectedFormat) {
-        setBarcodeFormat(detectedFormat);
-      }
-    } catch (scanError) {
-      setError(getBarcodeScanErrorMessage(scanError));
-    }
+  function openCameraScanner(target: CameraScannerTarget) {
+    setCameraScannerStatus("");
+    setCameraScannerTarget(target);
   }
 
-  async function handleConfigQrFile(event: ChangeEvent<HTMLInputElement>) {
-    const file = event.currentTarget.files?.[0] ?? null;
-    event.currentTarget.value = "";
-    setConfigScanStatus("");
-    setPendingScannedConfig(null);
+  function closeCameraScanner() {
+    setCameraScannerTarget(null);
+    setCameraScannerStatus("");
+  }
 
-    if (!file) return;
+  function handleCameraQrResult(target: CameraScannerTarget, rawValue: string) {
+    const normalizedValue = rawValue.trim();
+    if (!normalizedValue) return;
 
-    try {
-      const scannedConfigQr = await decodeBarcodeFromImage(file, ["qr_code"]);
-      const parsedConfig = parseScannedConfig(scannedConfigQr.rawValue);
+    closeCameraScanner();
 
-      if (!parsedConfig.backendBaseUrl && !parsedConfig.apiKey) {
-        setConfigScanStatus("Config QR did not contain backendBaseUrl or apiKey.");
-        return;
-      }
-
-      setPendingScannedConfig(parsedConfig);
-      setConfigScanStatus("Config QR scanned. Confirm to load it for this session.");
-    } catch (scanError) {
-      setConfigScanStatus(getConfigScanErrorMessage(scanError));
+    if (target === "barcode") {
+      setError("");
+      setSuccess("");
+      setBarcodeValue(normalizedValue);
+      setBarcodeFormat("PKBarcodeFormatQR");
+      return;
     }
+
+    const parsedConfig = parseScannedConfig(normalizedValue);
+    if (!parsedConfig.backendBaseUrl && !parsedConfig.apiKey) {
+      setConfigScanStatus("Config QR did not contain backendBaseUrl or apiKey.");
+      setConfigScanStatusKind("error");
+      setPendingScannedConfig(null);
+      return;
+    }
+
+    setPendingScannedConfig(parsedConfig);
+    setConfigScanStatus("Config QR scanned. Confirm to load it for this session.");
+    setConfigScanStatusKind("success");
   }
 
   function confirmScannedConfig() {
@@ -212,6 +225,7 @@ export function App() {
     saveClientConfig(nextConfig);
     setPendingScannedConfig(null);
     setConfigScanStatus("Config applied. API key is loaded only for this session.");
+    setConfigScanStatusKind("success");
     setConnectionStatus("");
   }
 
@@ -422,19 +436,12 @@ export function App() {
                     onChange={(event) => setBarcodeValue(event.currentTarget.value)}
                     placeholder="Enter barcode value"
                   />
-                  <input
-                    ref={barcodeScanInputRef}
-                    className="file-input-hidden"
-                    type="file"
-                    accept="image/*"
-                    onChange={handleBarcodeScanFile}
-                  />
                   <button
                     className="input-action-button"
                     type="button"
-                    aria-label="Scan barcode image"
-                    title="Scan barcode image"
-                    onClick={() => barcodeScanInputRef.current?.click()}
+                    aria-label="Scan QR with camera"
+                    title="Scan QR with camera"
+                    onClick={() => openCameraScanner("barcode")}
                   >
                     Scan
                   </button>
@@ -615,19 +622,12 @@ export function App() {
                     placeholder="Paste backend API key"
                     autoComplete="off"
                   />
-                  <input
-                    ref={configQrInputRef}
-                    className="file-input-hidden"
-                    type="file"
-                    accept="image/*"
-                    onChange={handleConfigQrFile}
-                  />
                   <button
                     className="input-action-button"
                     type="button"
                     aria-label="Scan config QR"
                     title="Scan config QR"
-                    onClick={() => configQrInputRef.current?.click()}
+                    onClick={() => openCameraScanner("config")}
                   >
                     Scan
                   </button>
@@ -650,7 +650,7 @@ export function App() {
 
             {configScanStatus ? (
               <div className="settings-status-row">
-                <p className={pendingScannedConfig ? "notice notice-success" : "notice notice-error"}>
+                <p className={configScanStatusKind === "success" ? "notice notice-success" : "notice notice-error"}>
                   {configScanStatus}
                 </p>
               </div>
@@ -689,6 +689,34 @@ export function App() {
                 </p>
               ) : null}
             </div>
+          </section>
+        </div>
+      ) : null}
+
+      {cameraScannerTarget ? (
+        <div className="modal-backdrop" role="presentation" onMouseDown={closeCameraScanner}>
+          <section
+            className="camera-scanner-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="camera-scanner-title"
+            onMouseDown={(event) => event.stopPropagation()}
+          >
+            <header className="modal-header">
+              <div>
+                <p className="section-kicker">Scanner</p>
+                <h2 id="camera-scanner-title">
+                  {cameraScannerTarget === "config" ? "Scan Config QR" : "Scan Barcode QR"}
+                </h2>
+              </div>
+              <button type="button" className="close-button" aria-label="Close scanner" onClick={closeCameraScanner}>
+                ×
+              </button>
+            </header>
+            <div className="camera-scanner-frame">
+              <video ref={cameraScannerVideoRef} muted playsInline />
+            </div>
+            <p className="field-help">{cameraScannerStatus}</p>
           </section>
         </div>
       ) : null}
@@ -752,6 +780,25 @@ function getSubmitErrorMessage(error: unknown, fallback: string): string {
   return fallback;
 }
 
+function getCameraScannerErrorMessage(error: unknown): string {
+  if (error instanceof DOMException) {
+    if (error.name === "NotAllowedError" || error.name === "SecurityError") {
+      return "Camera permission was denied. Allow camera access for this site and try again.";
+    }
+    if (error.name === "NotFoundError" || error.name === "DevicesNotFoundError") {
+      return "No camera was found on this device.";
+    }
+    if (error.name === "NotReadableError" || error.name === "TrackStartError") {
+      return "The camera is already in use by another app or browser tab.";
+    }
+    if (error.name === "OverconstrainedError" || error.name === "ConstraintNotSatisfiedError") {
+      return "The requested camera is not available. Try again or use another browser.";
+    }
+  }
+
+  return "Could not start the camera. Check browser camera permissions.";
+}
+
 async function readError(response: Response, apiKey: string): Promise<string> {
   try {
     const payload = (await response.json()) as { error?: string };
@@ -759,38 +806,6 @@ async function readError(response: Response, apiKey: string): Promise<string> {
   } catch {
     return "The server rejected the request.";
   }
-}
-
-async function decodeBarcodeFromImage(file: File, preferredFormats: string[]): Promise<{ format: string; rawValue: string }> {
-  if (!window.BarcodeDetector) {
-    throw new Error("BarcodeDetector unavailable");
-  }
-
-  const supportedFormats = await getSupportedBarcodeFormats(preferredFormats);
-  const detector = new window.BarcodeDetector({ formats: supportedFormats });
-  const bitmap = await createImageBitmap(file);
-
-  try {
-    const codes = await detector.detect(bitmap);
-    const code = codes.find((detectedCode) => detectedCode.rawValue?.trim());
-    const rawValue = code?.rawValue?.trim() ?? "";
-    if (!rawValue) throw new Error("No QR code found");
-    return {
-      format: code?.format ?? "",
-      rawValue
-    };
-  } finally {
-    bitmap.close();
-  }
-}
-
-async function getSupportedBarcodeFormats(preferredFormats: string[]): Promise<string[]> {
-  const availableFormats = await window.BarcodeDetector?.getSupportedFormats?.();
-  if (!availableFormats) return preferredFormats;
-
-  const supportedFormats = preferredFormats.filter((format) => availableFormats.includes(format));
-  if (supportedFormats.length === 0) throw new Error("No supported barcode formats");
-  return supportedFormats;
 }
 
 function parseScannedConfig(rawValue: string): ScannedConfig {
@@ -835,20 +850,6 @@ function getStringValue(payload: Record<string, unknown>, keys: string[]): strin
     if (typeof value === "string") return value.trim();
   }
   return "";
-}
-
-function getConfigScanErrorMessage(error: unknown): string {
-  if (error instanceof Error && error.message === "BarcodeDetector unavailable") {
-    return "QR scanning is not supported in this browser. Enter the API key manually.";
-  }
-  return "Could not read a Config QR from that image.";
-}
-
-function getBarcodeScanErrorMessage(error: unknown): string {
-  if (error instanceof Error && error.message === "BarcodeDetector unavailable") {
-    return "Barcode scanning is not supported in this browser. Enter the barcode value manually.";
-  }
-  return "Could not read a supported barcode from that image.";
 }
 
 function redactApiKey(message: string, apiKey: string): string {
