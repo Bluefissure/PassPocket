@@ -21,6 +21,8 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
 
   app.get("/health", async () => ({ ok: true }));
 
+  app.get("/api/auth-test", async () => ({ ok: true }));
+
   app.get("/demo.pkpass", async (request, reply) => {
     try {
       const pass = await createWalletPass(
@@ -162,7 +164,8 @@ function handleCors(request: FastifyRequest, reply: FastifyReply): void {
 }
 
 function requiresApiKey(request: FastifyRequest): boolean {
-  return request.method === "POST" && request.url === "/api/create-pass";
+  return (request.method === "POST" && request.url === "/api/create-pass") ||
+    (request.method === "GET" && request.url === "/api/auth-test");
 }
 
 function hasValidApiKey(request: FastifyRequest): boolean {
