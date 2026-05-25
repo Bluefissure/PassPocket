@@ -16,10 +16,13 @@ export function loadClientConfig(): ClientConfig {
     if (!rawConfig) return fallback;
 
     const parsedConfig = JSON.parse(rawConfig) as Partial<ClientConfig>;
-    return {
+    const loadedConfig = {
       backendBaseUrl: typeof parsedConfig.backendBaseUrl === "string" ? parsedConfig.backendBaseUrl : "",
-      apiKey: typeof parsedConfig.apiKey === "string" ? parsedConfig.apiKey : ""
+      apiKey: ""
     };
+
+    saveClientConfig(loadedConfig);
+    return loadedConfig;
   } catch {
     return fallback;
   }
@@ -29,9 +32,15 @@ export function saveClientConfig(config: ClientConfig): void {
   window.localStorage.setItem(
     storageKey,
     JSON.stringify({
-      backendBaseUrl: config.backendBaseUrl.trim(),
-      apiKey: config.apiKey.trim()
+      backendBaseUrl: config.backendBaseUrl.trim()
     })
   );
+}
+
+export function maskApiKey(apiKey: string): string {
+  const normalizedApiKey = apiKey.trim();
+  if (!normalizedApiKey) return "";
+  if (normalizedApiKey.length <= 8) return `${normalizedApiKey.slice(0, 2)}••••${normalizedApiKey.slice(-2)}`;
+  return `${normalizedApiKey.slice(0, 4)}••••${normalizedApiKey.slice(-4)}`;
 }
 

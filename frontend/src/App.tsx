@@ -1,6 +1,6 @@
-import { FormEvent, useEffect, useMemo, useState } from "react";
-import { ApiClientError, apiFetch, buildApiUrl, testBackendConnection } from "./lib/apiClient";
-import { ClientConfig, loadClientConfig, saveClientConfig } from "./lib/config";
+import { ChangeEvent, FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import { ApiClientError, apiFetch, testBackendConnection } from "./lib/apiClient";
+import { ClientConfig, loadClientConfig, maskApiKey, saveClientConfig } from "./lib/config";
 
 const maxImageBytes = 5 * 1024 * 1024;
 
@@ -12,12 +12,64 @@ const barcodeFormats = [
   { label: "Aztec", value: "PKBarcodeFormatAztec" }
 ];
 
+type ScannedConfig = {
+  backendBaseUrl: string;
+  apiKey: string;
+};
+
+type DetectedBarcode = {
+  format?: string;
+  rawValue?: string;
+};
+
+type BarcodeDetectorInstance = {
+  detect(image: ImageBitmapSource): Promise<DetectedBarcode[]>;
+};
+
+type BarcodeDetectorConstructor = {
+  new (options?: { formats?: string[] }): BarcodeDetectorInstance;
+  getSupportedFormats?: () => Promise<string[]>;
+};
+
+declare global {
+  interface Window {
+    BarcodeDetector?: BarcodeDetectorConstructor;
+  }
+}
+
+const appBarcodeFormatByDetectorFormat: Record<string, string> = {
+  aztec: "PKBarcodeFormatAztec",
+  code_128: "PKBarcodeFormatCode128",
+  pdf417: "PKBarcodeFormatPDF417",
+  qr_code: "PKBarcodeFormatQR",
+  upc_a: "UPC_A"
+};
+
+const preferredBarcodeDetectorFormats = [
+  "qr_code",
+  "code_128",
+  "upc_a",
+  "pdf417",
+  "aztec",
+  "ean_13",
+  "ean_8",
+  "code_39",
+  "codabar",
+  "data_matrix",
+  "itf"
+];
+
 export function App() {
   const [clientConfig, setClientConfig] = useState<ClientConfig>(() => loadClientConfig());
   const [draftConfig, setDraftConfig] = useState<ClientConfig>(() => loadClientConfig());
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [connectionStatus, setConnectionStatus] = useState("");
   const [testingConnection, setTestingConnection] = useState(false);
+  const [downloadingDemoPass, setDownloadingDemoPass] = useState(false);
+  const [pendingScannedConfig, setPendingScannedConfig] = useState<ScannedConfig | null>(null);
+  const [configScanStatus, setConfigScanStatus] = useState("");
+  const configQrInputRef = useRef<HTMLInputElement | null>(null);
+  const barcodeScanInputRef = useRef<HTMLInputElement | null>(null);
   const [logoImage, setLogoImage] = useState<File | null>(null);
   const [stripImage, setStripImage] = useState<File | null>(null);
   const [cardName, setCardName] = useState("");
@@ -36,6 +88,8 @@ export function App() {
   );
   const selectedBarcodeFormat = barcodeFormats.find((format) => format.value === barcodeFormat)?.label ?? "QR Code";
   const displayValue = displayMemberId.trim() || barcodeValue.trim() || "Member detail";
+  const apiKeyLoaded = Boolean(clientConfig.apiKey.trim());
+  const maskedApiKey = maskApiKey(clientConfig.apiKey);
 
   useEffect(() => {
     if (!logoImage) {
@@ -74,10 +128,90 @@ export function App() {
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [settingsOpen]);
 
-  function updateConfig(nextConfig: ClientConfig) {
+  function updateBackendBaseUrl(backendBaseUrl: string) {
+    const nextConfig = {
+      ...clientConfig,
+      backendBaseUrl
+    };
     setDraftConfig(nextConfig);
     setClientConfig(nextConfig);
     saveClientConfig(nextConfig);
+    setConnectionStatus("");
+  }
+
+  function updateRuntimeApiKey(apiKey: string) {
+    const nextConfig = {
+      ...clientConfig,
+      apiKey
+    };
+    setDraftConfig(nextConfig);
+    setClientConfig(nextConfig);
+    setConnectionStatus("");
+    setConfigScanStatus("");
+  }
+
+  function handleClearApiKey() {
+    updateRuntimeApiKey("");
+  }
+
+  async function handleBarcodeScanFile(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.currentTarget.files?.[0] ?? null;
+    event.currentTarget.value = "";
+    setError("");
+    setSuccess("");
+
+    if (!file) return;
+
+    try {
+      const scannedBarcode = await decodeBarcodeFromImage(file, preferredBarcodeDetectorFormats);
+      setBarcodeValue(scannedBarcode.rawValue);
+
+      const detectedFormat = scannedBarcode.format ? appBarcodeFormatByDetectorFormat[scannedBarcode.format] : "";
+      if (detectedFormat) {
+        setBarcodeFormat(detectedFormat);
+      }
+    } catch (scanError) {
+      setError(getBarcodeScanErrorMessage(scanError));
+    }
+  }
+
+  async function handleConfigQrFile(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.currentTarget.files?.[0] ?? null;
+    event.currentTarget.value = "";
+    setConfigScanStatus("");
+    setPendingScannedConfig(null);
+
+    if (!file) return;
+
+    try {
+      const scannedConfigQr = await decodeBarcodeFromImage(file, ["qr_code"]);
+      const parsedConfig = parseScannedConfig(scannedConfigQr.rawValue);
+
+      if (!parsedConfig.backendBaseUrl && !parsedConfig.apiKey) {
+        setConfigScanStatus("Config QR did not contain backendBaseUrl or apiKey.");
+        return;
+      }
+
+      setPendingScannedConfig(parsedConfig);
+      setConfigScanStatus("Config QR scanned. Confirm to load it for this session.");
+    } catch (scanError) {
+      setConfigScanStatus(getConfigScanErrorMessage(scanError));
+    }
+  }
+
+  function confirmScannedConfig() {
+    if (!pendingScannedConfig) return;
+
+    const nextConfig = {
+      backendBaseUrl: pendingScannedConfig.backendBaseUrl || clientConfig.backendBaseUrl,
+      apiKey: pendingScannedConfig.apiKey || clientConfig.apiKey
+    };
+
+    setDraftConfig(nextConfig);
+    setClientConfig(nextConfig);
+    saveClientConfig(nextConfig);
+    setPendingScannedConfig(null);
+    setConfigScanStatus("Config applied. API key is loaded only for this session.");
     setConnectionStatus("");
   }
 
@@ -86,12 +220,33 @@ export function App() {
     setConnectionStatus("");
 
     try {
-      await testBackendConnection(clientConfig);
-      setConnectionStatus("Backend reachable.");
+      const result = await testBackendConnection(clientConfig);
+      setConnectionStatus(result);
     } catch (connectionError) {
       setConnectionStatus(getConnectionErrorMessage(connectionError));
     } finally {
       setTestingConnection(false);
+    }
+  }
+
+  async function handleDownloadDemoPass() {
+    setDownloadingDemoPass(true);
+    setConnectionStatus("");
+
+    try {
+      const response = await apiFetch(clientConfig, "/demo.pkpass");
+
+      if (!response.ok) {
+        setConnectionStatus(await readError(response, clientConfig.apiKey));
+        return;
+      }
+
+      const passBlob = await response.blob();
+      triggerDownload(passBlob, "demo.pkpass");
+    } catch (downloadError) {
+      setConnectionStatus(getSubmitErrorMessage(downloadError, "Could not download the demo pass. Check that the backend is running."));
+    } finally {
+      setDownloadingDemoPass(false);
     }
   }
 
@@ -120,7 +275,7 @@ export function App() {
       });
 
       if (!response.ok) {
-        setError(await readError(response));
+        setError(await readError(response, clientConfig.apiKey));
         return;
       }
 
@@ -161,7 +316,6 @@ export function App() {
                 <p className="section-kicker">Pass details</p>
                 <h2>Create a new Wallet pass</h2>
               </div>
-              <span className="status-pill">{isSubmitting ? "Generating" : "Ready"}</span>
             </div>
 
             <div className="upload-grid">
@@ -242,7 +396,9 @@ export function App() {
 
             <div className="field-grid">
               <label className="field">
-                <span className="field-label">Card name</span>
+                <span className="field-label">
+                  Card name <span className="required-marker" aria-hidden="true">*</span>
+                </span>
                 <input
                   required
                   maxLength={120}
@@ -254,15 +410,35 @@ export function App() {
               </label>
 
               <label className="field">
-                <span className="field-label">Barcode value</span>
-                <input
-                  required
-                  maxLength={120}
-                  type="text"
-                  value={barcodeValue}
-                  onChange={(event) => setBarcodeValue(event.currentTarget.value)}
-                  placeholder="Enter barcode value"
-                />
+                <span className="field-label">
+                  Barcode value <span className="required-marker" aria-hidden="true">*</span>
+                </span>
+                <span className="input-with-action">
+                  <input
+                    required
+                    maxLength={120}
+                    type="text"
+                    value={barcodeValue}
+                    onChange={(event) => setBarcodeValue(event.currentTarget.value)}
+                    placeholder="Enter barcode value"
+                  />
+                  <input
+                    ref={barcodeScanInputRef}
+                    className="file-input-hidden"
+                    type="file"
+                    accept="image/*"
+                    onChange={handleBarcodeScanFile}
+                  />
+                  <button
+                    className="input-action-button"
+                    type="button"
+                    aria-label="Scan barcode image"
+                    title="Scan barcode image"
+                    onClick={() => barcodeScanInputRef.current?.click()}
+                  >
+                    Scan
+                  </button>
+                </span>
                 <span className="field-help">This is encoded into the Wallet barcode.</span>
               </label>
 
@@ -423,47 +599,96 @@ export function App() {
                 <input
                   type="url"
                   value={draftConfig.backendBaseUrl}
-                  onChange={(event) =>
-                    updateConfig({
-                      ...draftConfig,
-                      backendBaseUrl: event.currentTarget.value
-                    })
-                  }
+                  onChange={(event) => updateBackendBaseUrl(event.currentTarget.value)}
                   placeholder="https://api.example.com"
                 />
+                <span className="field-help">Saved to this browser.</span>
               </label>
 
-              <label className="field">
+              <div className="field">
                 <span className="field-label">API Key / Bearer Token</span>
-                <input
-                  type="password"
-                  value={draftConfig.apiKey}
-                  onChange={(event) =>
-                    updateConfig({
-                      ...draftConfig,
-                      apiKey: event.currentTarget.value
-                    })
-                  }
-                  placeholder="Paste backend API key"
-                  autoComplete="off"
-                />
-              </label>
+                <span className="input-with-action">
+                  <input
+                    type="password"
+                    value={draftConfig.apiKey}
+                    onChange={(event) => updateRuntimeApiKey(event.currentTarget.value)}
+                    placeholder="Paste backend API key"
+                    autoComplete="off"
+                  />
+                  <input
+                    ref={configQrInputRef}
+                    className="file-input-hidden"
+                    type="file"
+                    accept="image/*"
+                    onChange={handleConfigQrFile}
+                  />
+                  <button
+                    className="input-action-button"
+                    type="button"
+                    aria-label="Scan config QR"
+                    title="Scan config QR"
+                    onClick={() => configQrInputRef.current?.click()}
+                  >
+                    Scan
+                  </button>
+                </span>
+                <span className="field-help">Not saved. It is cleared when the page reloads.</span>
+              </div>
             </div>
 
-            <div className="settings-actions">
-              <button className="primary-button" type="button" onClick={handleTestConnection} disabled={testingConnection}>
-                {testingConnection ? "Testing..." : "Test connection"}
-              </button>
+            {apiKeyLoaded ? (
+              <div className="auth-status-row">
+                <div>
+                  <span className="auth-status loaded">API key loaded for this session</span>
+                  <span className="masked-token">{maskedApiKey}</span>
+                </div>
+                <button className="secondary-action compact-action" type="button" onClick={handleClearApiKey}>
+                  Clear API Key
+                </button>
+              </div>
+            ) : null}
+
+            {configScanStatus ? (
+              <div className="settings-status-row">
+                <p className={pendingScannedConfig ? "notice notice-success" : "notice notice-error"}>
+                  {configScanStatus}
+                </p>
+              </div>
+            ) : null}
+
+            {pendingScannedConfig ? (
+              <div className="scanned-config">
+                <dl>
+                  <div>
+                    <dt>Backend Base URL</dt>
+                    <dd>{pendingScannedConfig.backendBaseUrl || "No change"}</dd>
+                  </div>
+                  <div>
+                    <dt>API Key</dt>
+                    <dd>{pendingScannedConfig.apiKey ? maskApiKey(pendingScannedConfig.apiKey) : "No API key found"}</dd>
+                  </div>
+                </dl>
+                <button className="primary-button" type="button" onClick={confirmScannedConfig}>
+                  Confirm config
+                </button>
+              </div>
+            ) : null}
+
+            <div className="settings-footer-actions">
+              <div className="settings-button-row">
+                <button className="secondary-action modal-link" type="button" onClick={handleDownloadDemoPass} disabled={downloadingDemoPass}>
+                  {downloadingDemoPass ? "Downloading..." : "Download demo pass"}
+                </button>
+                <button className="primary-button" type="button" onClick={handleTestConnection} disabled={testingConnection}>
+                  {testingConnection ? "Testing..." : "Test connection"}
+                </button>
+              </div>
               {connectionStatus ? (
-                <p className={connectionStatus === "Backend reachable." ? "notice notice-success" : "notice notice-error"}>
+                <p className={connectionStatus.includes("passed") ? "notice notice-success" : "notice notice-error"}>
                   {connectionStatus}
                 </p>
               ) : null}
             </div>
-
-            <a className="secondary-action modal-link" href={buildApiUrl(clientConfig.backendBaseUrl, "/demo.pkpass")}>
-              Download demo pass
-            </a>
           </section>
         </div>
       ) : null}
@@ -527,13 +752,109 @@ function getSubmitErrorMessage(error: unknown, fallback: string): string {
   return fallback;
 }
 
-async function readError(response: Response): Promise<string> {
+async function readError(response: Response, apiKey: string): Promise<string> {
   try {
     const payload = (await response.json()) as { error?: string };
-    return payload.error ?? "The server rejected the request.";
+    return redactApiKey(payload.error ?? "The server rejected the request.", apiKey);
   } catch {
     return "The server rejected the request.";
   }
+}
+
+async function decodeBarcodeFromImage(file: File, preferredFormats: string[]): Promise<{ format: string; rawValue: string }> {
+  if (!window.BarcodeDetector) {
+    throw new Error("BarcodeDetector unavailable");
+  }
+
+  const supportedFormats = await getSupportedBarcodeFormats(preferredFormats);
+  const detector = new window.BarcodeDetector({ formats: supportedFormats });
+  const bitmap = await createImageBitmap(file);
+
+  try {
+    const codes = await detector.detect(bitmap);
+    const code = codes.find((detectedCode) => detectedCode.rawValue?.trim());
+    const rawValue = code?.rawValue?.trim() ?? "";
+    if (!rawValue) throw new Error("No QR code found");
+    return {
+      format: code?.format ?? "",
+      rawValue
+    };
+  } finally {
+    bitmap.close();
+  }
+}
+
+async function getSupportedBarcodeFormats(preferredFormats: string[]): Promise<string[]> {
+  const availableFormats = await window.BarcodeDetector?.getSupportedFormats?.();
+  if (!availableFormats) return preferredFormats;
+
+  const supportedFormats = preferredFormats.filter((format) => availableFormats.includes(format));
+  if (supportedFormats.length === 0) throw new Error("No supported barcode formats");
+  return supportedFormats;
+}
+
+function parseScannedConfig(rawValue: string): ScannedConfig {
+  const trimmedValue = rawValue.trim();
+
+  try {
+    const payload = JSON.parse(trimmedValue) as Record<string, unknown>;
+    return {
+      backendBaseUrl: getStringValue(payload, ["backendBaseUrl", "backendUrl", "baseUrl", "url"]),
+      apiKey: getStringValue(payload, ["apiKey", "bearerToken", "token"])
+    };
+  } catch {
+    // Fall through to URL and key/value formats.
+  }
+
+  try {
+    const url = new URL(trimmedValue);
+    return {
+      backendBaseUrl: url.searchParams.get("backendBaseUrl")?.trim() ?? url.searchParams.get("backendUrl")?.trim() ?? "",
+      apiKey: url.searchParams.get("apiKey")?.trim() ?? url.searchParams.get("bearerToken")?.trim() ?? url.searchParams.get("token")?.trim() ?? ""
+    };
+  } catch {
+    // Fall through to newline-delimited key/value format.
+  }
+
+  const values = new Map<string, string>();
+  for (const line of trimmedValue.split(/\r?\n/)) {
+    const separatorIndex = line.indexOf("=");
+    if (separatorIndex === -1) continue;
+    values.set(line.slice(0, separatorIndex).trim(), line.slice(separatorIndex + 1).trim());
+  }
+
+  return {
+    backendBaseUrl: values.get("backendBaseUrl") ?? values.get("backendUrl") ?? values.get("baseUrl") ?? "",
+    apiKey: values.get("apiKey") ?? values.get("bearerToken") ?? values.get("token") ?? ""
+  };
+}
+
+function getStringValue(payload: Record<string, unknown>, keys: string[]): string {
+  for (const key of keys) {
+    const value = payload[key];
+    if (typeof value === "string") return value.trim();
+  }
+  return "";
+}
+
+function getConfigScanErrorMessage(error: unknown): string {
+  if (error instanceof Error && error.message === "BarcodeDetector unavailable") {
+    return "QR scanning is not supported in this browser. Enter the API key manually.";
+  }
+  return "Could not read a Config QR from that image.";
+}
+
+function getBarcodeScanErrorMessage(error: unknown): string {
+  if (error instanceof Error && error.message === "BarcodeDetector unavailable") {
+    return "Barcode scanning is not supported in this browser. Enter the barcode value manually.";
+  }
+  return "Could not read a supported barcode from that image.";
+}
+
+function redactApiKey(message: string, apiKey: string): string {
+  const normalizedApiKey = apiKey.trim();
+  if (!normalizedApiKey) return message;
+  return message.split(normalizedApiKey).join("[redacted]");
 }
 
 function triggerDownload(blob: Blob, fileName: string) {

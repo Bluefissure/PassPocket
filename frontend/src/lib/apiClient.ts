@@ -33,18 +33,32 @@ export async function apiFetch(config: ClientConfig, path: string, init: Request
   }
 
   if (response.status === 401) {
-    throw new ApiClientError("unauthorized", "401 Unauthorized", 401);
+    throw new ApiClientError("unauthorized", "API key was rejected. Scan config QR or enter the API key again.", 401);
   }
 
   return response;
 }
 
-export async function testBackendConnection(config: ClientConfig): Promise<void> {
-  const response = await apiFetch(config, "/health");
-
-  if (!response.ok) {
-    throw new ApiClientError("unreachable", "Backend unreachable", response.status);
+export async function testBackendConnection(config: ClientConfig): Promise<string> {
+  let healthResponse: Response;
+  try {
+    healthResponse = await fetch(buildApiUrl(config.backendBaseUrl, "/health"));
+  } catch {
+    throw new ApiClientError("network", "CORS/network error");
   }
+
+  if (!healthResponse.ok) {
+    throw new ApiClientError("unreachable", "Backend unreachable", healthResponse.status);
+  }
+
+  if (!config.apiKey.trim()) return "Health check passed. No session API key.";
+
+  const authResponse = await apiFetch(config, "/api/auth-test");
+  if (!authResponse.ok) {
+    throw new ApiClientError("http", "Authenticated test failed", authResponse.status);
+  }
+
+  return "Health check passed. API key accepted.";
 }
 
 export function buildApiUrl(backendBaseUrl: string, path: string): string {

@@ -8,6 +8,7 @@ Self-hosted wallet pass generator. PassPocket creates signed Apple Wallet `.pkpa
 - Fastify backend with signed `.pkpass` generation
 - Separate logo and strip/background image uploads
 - QR, Code 128, PDF417, Aztec, and UPC-A support
+- Barcode image scanning for supported pass barcode formats
 - Docker Compose deployment
 
 ## Certificates
@@ -89,7 +90,31 @@ npm run dev
 ```
 
 Open `http://localhost:5173`. Vite proxies `/api`, `/health`, and `/demo.pkpass` to `http://localhost:3000`.
-In the frontend Settings modal, set Backend Base URL to `http://localhost:3000` or leave it empty when using the Vite proxy, and set API Key to one of `BACKEND_API_KEYS`.
+In the frontend Settings modal, set Backend Base URL to `http://localhost:3000` or leave it empty when using the Vite proxy. Enter an API Key from `BACKEND_API_KEYS` manually or scan a Config QR each browser session.
+
+## Frontend Security Model
+
+- The public frontend can be hosted anywhere allowed by `CORS_ORIGINS`.
+- Backend Base URL may be saved locally in `localStorage`.
+- API keys and bearer tokens are never persisted by the frontend.
+- API keys are held only in React runtime memory for the current page session.
+- Users must scan a Config QR or enter the API key manually each session.
+- Page refreshes clear the API key from runtime state.
+- The frontend does not write API keys to `localStorage`, `sessionStorage`, IndexedDB, cookies, or URL query strings.
+- This protects against accidental long-term token storage on shared devices.
+
+Config QR payloads may be JSON, URL query parameters, or newline-delimited `key=value` text containing:
+
+```json
+{
+  "backendBaseUrl": "https://api.example.com",
+  "apiKey": "change-me"
+}
+```
+
+After scanning, users confirm the parsed config. Backend Base URL is saved locally; API Key is loaded only into current runtime state and displayed only in masked form, such as `abcd••••wxyz`.
+
+The pass form can also scan a barcode image into Barcode value. When the browser detects a supported format, Barcode format is updated automatically; otherwise only Barcode value is filled.
 
 ## Docker
 
@@ -102,6 +127,14 @@ Open `http://localhost:8080`.
 ## API
 
 `GET /health`
+
+```json
+{ "ok": true }
+```
+
+`GET /api/auth-test`
+
+Requires `Authorization: Bearer <key>` or `X-API-Key: <key>`.
 
 ```json
 { "ok": true }
