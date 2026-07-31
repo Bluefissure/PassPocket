@@ -11,8 +11,7 @@ export const barcodeFormats = [
   "PKBarcodeFormatQR",
   "PKBarcodeFormatCode128",
   "PKBarcodeFormatPDF417",
-  "PKBarcodeFormatAztec",
-  "UPC_A"
+  "PKBarcodeFormatAztec"
 ] as const;
 
 export type BarcodeFormat = (typeof barcodeFormats)[number];
@@ -42,13 +41,11 @@ export async function createWalletPass(input: CreatePassInput, config: AppConfig
       certificates
     });
 
-    if (input.barcodeFormat !== "UPC_A") {
-      pass.setBarcodes({
-        message: input.barcodeValue,
-        format: input.barcodeFormat,
-        messageEncoding: "iso-8859-1"
-      });
-    }
+    pass.setBarcodes({
+      message: input.barcodeValue,
+      format: input.barcodeFormat,
+      messageEncoding: "utf-8"
+    });
 
     return pass.getAsBuffer();
   } finally {
@@ -58,17 +55,6 @@ export async function createWalletPass(input: CreatePassInput, config: AppConfig
 
 function createPassJson(input: CreatePassInput, config: AppConfig) {
   const description = input.cardName;
-  const primaryFields =
-    input.barcodeFormat === "UPC_A"
-      ? []
-      : [
-          {
-            key: "cardName",
-            label: "",
-            value: input.cardName
-          }
-        ];
-
   return {
     formatVersion: 1,
     passTypeIdentifier: config.passTypeIdentifier,
@@ -82,7 +68,13 @@ function createPassJson(input: CreatePassInput, config: AppConfig) {
     labelColor: "rgb(71, 85, 105)",
     sharingProhibited: true,
     storeCard: {
-      primaryFields,
+      primaryFields: [
+        {
+          key: "cardName",
+          label: "",
+          value: input.cardName
+        }
+      ],
       secondaryFields: [
         {
           key: "cardNumber",

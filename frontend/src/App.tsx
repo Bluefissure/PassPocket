@@ -10,7 +10,6 @@ const stripMaxDimension = 2000;
 const barcodeFormats = [
   { label: "QR Code", value: "PKBarcodeFormatQR" },
   { label: "Code 128", value: "PKBarcodeFormatCode128" },
-  { label: "UPC-A (image)", value: "UPC_A" },
   { label: "PDF417", value: "PKBarcodeFormatPDF417" },
   { label: "Aztec", value: "PKBarcodeFormatAztec" }
 ];
@@ -515,24 +514,14 @@ export function App() {
                     <strong>{cardName.trim() || "Card name"}</strong>
                   </div>
 
-                  <div
-                    className={
-                      barcodeFormat === "UPC_A"
-                        ? "wallet-strip barcode-strip"
-                        : "wallet-strip"
-                    }
-                  >
-                    {barcodeFormat === "UPC_A" ? (
-                      <WalletBarcode format={barcodeFormat} />
-                    ) : stripPreviewUrl ? (
+                  <div className="wallet-strip">
+                    {stripPreviewUrl ? (
                       <img src={stripPreviewUrl} alt="Selected membership card background preview" />
                     ) : null}
 
-                    {barcodeFormat !== "UPC_A" ? (
-                      <div className="wallet-primary-field">
-                        <strong>{cardName.trim() || "Card name"}</strong>
-                      </div>
-                    ) : null}
+                    <div className="wallet-primary-field">
+                      <strong>{cardName.trim() || "Card name"}</strong>
+                    </div>
                   </div>
 
                   <div className="wallet-secondary-field">
@@ -540,11 +529,9 @@ export function App() {
                     <strong>{displayValue}</strong>
                   </div>
 
-                  {barcodeFormat !== "UPC_A" ? (
-                    <div className="wallet-barcode-zone">
-                      <WalletBarcode format={barcodeFormat} />
-                    </div>
-                  ) : null}
+                  <div className="wallet-barcode-zone">
+                    <WalletBarcode format={barcodeFormat} />
+                  </div>
                 </div>
               </div>
 
