@@ -14,6 +14,8 @@ const barcodeFormats = [
   { label: "Aztec", value: "PKBarcodeFormatAztec" }
 ];
 
+const isProductionBuild = (import.meta as ImportMeta & { env?: { PROD?: boolean } }).env?.PROD === true;
+
 type ScannedConfig = {
   backendBaseUrl: string;
   apiKey: string;
@@ -56,6 +58,7 @@ export function App() {
   const displayValue = displayMemberId.trim() || barcodeValue.trim() || "Member detail";
   const apiKeyLoaded = Boolean(clientConfig.apiKey.trim());
   const maskedApiKey = maskApiKey(clientConfig.apiKey);
+  const settingsNeedAttention = isProductionBuild && (!clientConfig.backendBaseUrl.trim() || !clientConfig.apiKey.trim());
 
   useEffect(() => {
     if (!logoImage) {
@@ -320,7 +323,13 @@ export function App() {
             </div>
           </div>
           <div className="header-actions">
-            <button type="button" className="icon-button settings-trigger" aria-label="Open settings" onClick={() => setSettingsOpen(true)}>
+            <button
+              type="button"
+              className={settingsNeedAttention ? "icon-button settings-trigger needs-attention" : "icon-button settings-trigger"}
+              aria-label={settingsNeedAttention ? "Open settings. Backend configuration required." : "Open settings"}
+              title={settingsNeedAttention ? "Backend configuration required" : "Open settings"}
+              onClick={() => setSettingsOpen(true)}
+            >
               <span aria-hidden="true">⚙</span>
             </button>
           </div>
