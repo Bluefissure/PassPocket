@@ -3,7 +3,9 @@ import QrScanner from "qr-scanner";
 import { ApiClientError, apiFetch, testBackendConnection } from "./lib/apiClient";
 import { ClientConfig, loadClientConfig, maskApiKey, saveClientConfig } from "./lib/config";
 
-const maxImageBytes = 5 * 1024 * 1024;
+const imageCompressionQuality = 0.9;
+const logoMaxDimension = 1200;
+const stripMaxDimension = 2000;
 
 const barcodeFormats = [
   { label: "QR Code", value: "PKBarcodeFormatQR" },
@@ -42,12 +44,14 @@ export function App() {
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [imageProcessingCount, setImageProcessingCount] = useState(0);
   const [logoPreviewUrl, setLogoPreviewUrl] = useState("");
   const [stripPreviewUrl, setStripPreviewUrl] = useState("");
 
+  const isProcessingImages = imageProcessingCount > 0;
   const canSubmit = useMemo(
-    () => Boolean(cardName.trim() && barcodeValue.trim() && !isSubmitting),
-    [cardName, barcodeValue, isSubmitting]
+    () => Boolean(cardName.trim() && barcodeValue.trim() && !isSubmitting && !isProcessingImages),
+    [cardName, barcodeValue, isSubmitting, isProcessingImages]
   );
   const selectedBarcodeFormat = barcodeFormats.find((format) => format.value === barcodeFormat)?.label ?? "QR Code";
   const displayValue = displayMemberId.trim() || barcodeValue.trim() || "Member detail";
@@ -338,24 +342,17 @@ export function App() {
                   type="file"
                   accept="image/*"
                   onChange={(event) => {
-                    const nextFile = event.currentTarget.files?.[0] ?? null;
-                    setError("");
-                    setSuccess("");
-
-                    if (!nextFile) {
-                      setLogoImage(null);
-                      return;
-                    }
-
-                    const validationError = validateImage(nextFile, "Logo image");
-                    if (validationError) {
-                      setLogoImage(null);
-                      event.currentTarget.value = "";
-                      setError(validationError);
-                      return;
-                    }
-
-                    setLogoImage(nextFile);
+                    void handleImageSelection(event.currentTarget.files?.[0] ?? null, {
+                      label: "Logo image",
+                      maxDimension: logoMaxDimension,
+                      setImage: setLogoImage,
+                      setError,
+                      setSuccess,
+                      setImageProcessingCount,
+                      resetInput: () => {
+                        event.currentTarget.value = "";
+                      }
+                    });
                   }}
                 />
                 <span className="upload-icon" aria-hidden="true">
@@ -375,24 +372,17 @@ export function App() {
                   type="file"
                   accept="image/*"
                   onChange={(event) => {
-                    const nextFile = event.currentTarget.files?.[0] ?? null;
-                    setError("");
-                    setSuccess("");
-
-                    if (!nextFile) {
-                      setStripImage(null);
-                      return;
-                    }
-
-                    const validationError = validateImage(nextFile, "Background image");
-                    if (validationError) {
-                      setStripImage(null);
-                      event.currentTarget.value = "";
-                      setError(validationError);
-                      return;
-                    }
-
-                    setStripImage(nextFile);
+                    void handleImageSelection(event.currentTarget.files?.[0] ?? null, {
+                      label: "Background image",
+                      maxDimension: stripMaxDimension,
+                      setImage: setStripImage,
+                      setError,
+                      setSuccess,
+                      setImageProcessingCount,
+                      resetInput: () => {
+                        event.currentTarget.value = "";
+                      }
+                    });
                   }}
                 />
                 <span className="upload-icon" aria-hidden="true">
@@ -486,7 +476,11 @@ export function App() {
 
             <div className="form-footer">
               <p className="submit-hint">
-                {!canSubmit && !isSubmitting ? "Add a card name and barcode value to continue." : "Pass output downloads as card.pkpass."}
+                {isProcessingImages
+                  ? "Processing selected images."
+                  : !canSubmit && !isSubmitting
+                    ? "Add a card name and barcode value to continue."
+                    : "Pass output downloads as card.pkpass."}
               </p>
               <button className="primary-button" type="submit" disabled={!canSubmit}>
                 {isSubmitting ? (
@@ -764,10 +758,99 @@ function WalletBarcode({ format }: { format: string }) {
   );
 }
 
-function validateImage(file: File, label: string): string {
-  if (!file.type.startsWith("image/")) return `${label} must be an image file.`;
-  if (file.size > maxImageBytes) return `${label} must be 5 MB or smaller.`;
-  return "";
+type ImageSelectionOptions = {
+  label: string;
+  maxDimension: number;
+  setImage: (file: File | null) => void;
+  setError: (message: string) => void;
+  setSuccess: (message: string) => void;
+  setImageProcessingCount: (update: (count: number) => number) => void;
+  resetInput: () => void;
+};
+
+async function handleImageSelection(file: File | null, options: ImageSelectionOptions): Promise<void> {
+  options.setImage(null);
+  options.setError("");
+  options.setSuccess("");
+
+  if (!file) {
+    return;
+  }
+
+  if (!file.type.startsWith("image/")) {
+    options.resetInput();
+    options.setError(`${options.label} must be an image file.`);
+    return;
+  }
+
+  try {
+    options.setImageProcessingCount((count) => count + 1);
+    options.setImage(await compressImage(file, options.maxDimension));
+  } catch {
+    options.resetInput();
+    options.setError(`${options.label} could not be processed.`);
+  } finally {
+    options.setImageProcessingCount((count) => Math.max(0, count - 1));
+  }
+}
+
+async function compressImage(file: File, maxDimension: number): Promise<File> {
+  const image = await decodeImage(file);
+
+  try {
+    const scale = Math.min(1, maxDimension / Math.max(image.width, image.height));
+    const targetWidth = Math.max(1, Math.round(image.width * scale));
+    const targetHeight = Math.max(1, Math.round(image.height * scale));
+
+    const canvas = document.createElement("canvas");
+    canvas.width = targetWidth;
+    canvas.height = targetHeight;
+
+    const context = canvas.getContext("2d");
+    if (!context) return file;
+    context.drawImage(image, 0, 0, targetWidth, targetHeight);
+
+    const blob = await canvasToBlob(canvas, "image/webp", imageCompressionQuality);
+    if (!blob || blob.size >= file.size) return file;
+
+    return new File([blob], withImageExtension(file.name, "webp"), {
+      type: blob.type,
+      lastModified: file.lastModified
+    });
+  } finally {
+    if ("close" in image) image.close();
+  }
+}
+
+async function decodeImage(file: File): Promise<ImageBitmap | HTMLImageElement> {
+  if ("createImageBitmap" in window) {
+    try {
+      return await createImageBitmap(file, { imageOrientation: "from-image" });
+    } catch {
+      // Fall back to HTMLImageElement decoding below.
+    }
+  }
+
+  const url = URL.createObjectURL(file);
+  try {
+    const image = new Image();
+    image.src = url;
+    await image.decode();
+    return image;
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+function canvasToBlob(canvas: HTMLCanvasElement, type: string, quality: number): Promise<Blob | null> {
+  return new Promise((resolve) => {
+    canvas.toBlob(resolve, type, quality);
+  });
+}
+
+function withImageExtension(fileName: string, extension: string): string {
+  const baseName = fileName.replace(/\.[^.]+$/, "");
+  return `${baseName || "image"}.${extension}`;
 }
 
 function getConnectionErrorMessage(error: unknown): string {

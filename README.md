@@ -40,8 +40,9 @@ Backend variables:
 - `KEY_PATH`
 - `WWDR_PATH`
 - `CERT_PASSWORD` optional
-- `BACKEND_API_KEYS` comma-separated API keys allowed to call pass creation endpoints, such as `key1,key2`
+- `BACKEND_API_KEYS` comma-separated API keys allowed to call pass creation and demo pass endpoints, such as `key1,key2`
 - `CORS_ORIGINS` comma-separated browser origins allowed to call the backend, such as `https://example.com,http://localhost:5173`
+- `BACKEND_PUBLIC_URL` optional public backend URL printed as a Config QR on startup, such as `https://api.example.com`
 - `PORT` optional, defaults to `3000`
 - `HOST` optional, defaults to `0.0.0.0`
 
@@ -54,6 +55,7 @@ ORGANIZATION_NAME=PassPocket
 CERT_PASSWORD=
 BACKEND_API_KEYS=change-me
 CORS_ORIGINS=http://localhost:5173,http://localhost:8080
+BACKEND_PUBLIC_URL=https://api.example.com
 ```
 
 ## Development
@@ -79,6 +81,7 @@ PASS_TYPE_ID=pass.com.example.passpocket \
 TEAM_ID=ABCDE12345 \
 BACKEND_API_KEYS=dev-key \
 CORS_ORIGINS=http://localhost:5173 \
+BACKEND_PUBLIC_URL=http://localhost:3000 \
 npm run dev
 ```
 
@@ -114,6 +117,8 @@ Config QR payloads may be JSON, URL query parameters, or newline-delimited `key=
 
 After scanning, users confirm the parsed config. Backend Base URL is saved locally; API Key is loaded only into current runtime state and displayed only in masked form, such as `abcd••••wxyz`.
 
+When `BACKEND_PUBLIC_URL` is set, the backend prints a Config QR on startup containing `backendBaseUrl` and the first value from `BACKEND_API_KEYS`. Scan it from the frontend Settings modal to load the backend URL and API key for the current session.
+
 The pass form and Settings modal can scan QR codes with the device camera through `qr-scanner`. Pass QR scans fill Barcode value and select QR Code format. Config QR scans are parsed for Backend Base URL and API Key, then require confirmation before applying.
 
 ## Docker
@@ -142,6 +147,8 @@ Requires `Authorization: Bearer <key>` or `X-API-Key: <key>`.
 
 `GET /demo.pkpass`
 
+Requires `Authorization: Bearer <key>` or `X-API-Key: <key>`.
+
 Returns a signed demo pass. Test this on iPhone Safari when checking certificate setup.
 
 `POST /api/create-pass`
@@ -150,9 +157,9 @@ Requires `Authorization: Bearer <key>` or `X-API-Key: <key>`.
 
 Multipart fields:
 
-- `logoImage`: optional image file, 5 MB max
-- `stripImage`: optional background image file, 5 MB max
-- `cardImage`: legacy image field, 5 MB max, used for both logo and strip
+- `logoImage`: optional image file, compressed by the frontend before upload, 25 MB backend max
+- `stripImage`: optional background image file, compressed by the frontend before upload, 25 MB backend max
+- `cardImage`: legacy image field, 25 MB backend max, used for both logo and strip
 - `cardName`: required, 120 characters max
 - `barcodeValue`: required, 120 characters max
 - `displayMemberId`: optional, 120 characters max

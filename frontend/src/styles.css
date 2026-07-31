@@ -986,19 +986,25 @@ select {
     padding: 28px 14px;
   }
 
-  .page-header,
   .form-footer {
     flex-direction: column;
   }
 
-  .page-header,
   .form-footer {
     align-items: stretch;
+  }
+
+  .page-header {
+    align-items: flex-start;
+    gap: 16px;
+  }
+
+  .brand-lockup {
+    min-width: 0;
   }
 
   .header-actions {
-    align-items: stretch;
-    flex-direction: column;
+    flex: 0 0 auto;
   }
 
   h1 {
@@ -1006,9 +1012,14 @@ select {
   }
 
   .secondary-action,
-  .icon-button,
   .primary-button {
     width: 100%;
+  }
+
+  .settings-trigger {
+    width: 44px;
+    min-height: 44px;
+    border-radius: 999px;
   }
 
   .upload-grid {
