@@ -19,24 +19,28 @@ export async function createPassAssetsFromImage(image: Buffer): Promise<PassAsse
 
 export async function createPassAssetsFromImages(images: PassAssetImages): Promise<PassAssets> {
   const logoImage = images.logoImage;
-  const stripImage = images.stripImage
-    ? await addStripTextTint(images.stripImage)
-    : await createSolidStripImage(defaultStripColor);
-  const assets: PassAssets = {
-    "icon.png": logoImage ? await resizeImage(logoImage, 29, 29, "cover") : await createTransparentPng(29, 29),
-    "icon@2x.png": logoImage ? await resizeImage(logoImage, 58, 58, "cover") : await createTransparentPng(58, 58),
-    "strip.png": await resizeImage(stripImage, 375, 123, "cover"),
-    "strip@2x.png": await resizeImage(stripImage, 750, 246, "cover")
-  };
+  const stripImage = images.stripImage;
+  const preparedStripImage = stripImage
+    ? addStripTextTint(stripImage)
+    : createSolidStripImage(defaultStripColor);
+
+  const assetEntries: Array<Promise<[string, Buffer]>> = [
+    createAsset("icon.png", logoImage ? resizeImage(logoImage, 29, 29, "cover") : createTransparentPng(29, 29)),
+    createAsset("icon@2x.png", logoImage ? resizeImage(logoImage, 58, 58, "cover") : createTransparentPng(58, 58)),
+    createAsset("strip.png", preparedStripImage.then((image) => resizeImage(image, 375, 123, "cover"))),
+    createAsset("strip@2x.png", preparedStripImage.then((image) => resizeImage(image, 750, 246, "cover")))
+  ];
 
   if (logoImage) {
-    assets["logo.png"] = await resizeImage(logoImage, 50, 50, "cover");
-    assets["logo@2x.png"] = await resizeImage(logoImage, 100, 100, "cover");
-    assets["thumbnail.png"] = await resizeImage(logoImage, 90, 90, "cover");
-    assets["thumbnail@2x.png"] = await resizeImage(logoImage, 180, 180, "cover");
+    assetEntries.push(
+      createAsset("logo.png", resizeImage(logoImage, 50, 50, "cover")),
+      createAsset("logo@2x.png", resizeImage(logoImage, 100, 100, "cover")),
+      createAsset("thumbnail.png", resizeImage(logoImage, 90, 90, "cover")),
+      createAsset("thumbnail@2x.png", resizeImage(logoImage, 180, 180, "cover"))
+    );
   }
 
-  return assets;
+  return Object.fromEntries(await Promise.all(assetEntries));
 }
 
 export async function createDemoAssets(): Promise<PassAssets> {
@@ -147,4 +151,8 @@ async function createTransparentPng(width: number, height: number): Promise<Buff
   })
     .png()
     .toBuffer();
+}
+
+async function createAsset(fileName: string, bufferPromise: Promise<Buffer>): Promise<[string, Buffer]> {
+  return [fileName, await bufferPromise];
 }

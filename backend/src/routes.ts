@@ -1,9 +1,10 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
+import { performance } from "node:perf_hooks";
 import { getConfig } from "./config.js";
 import { barcodeFormats, createWalletPass, type BarcodeFormat } from "./pass/generator.js";
 import { addUpcAStripAsset, createDemoAssets, createPassAssetsFromImages } from "./pass/assets.js";
 
-const maxImageBytes = 5 * 1024 * 1024;
+const maxImageBytes = 25 * 1024 * 1024;
 const maxTextLength = 120;
 
 export async function registerRoutes(app: FastifyInstance): Promise<void> {
@@ -47,6 +48,7 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
   });
 
   app.post("/api/create-pass", async (request, reply) => {
+    const requestStartedAt = performance.now();
     const imageFiles: Partial<Record<"logoImage" | "stripImage", UploadedImage>> = {};
     const fields: Record<string, string> = {};
 
@@ -90,6 +92,7 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
         fields[part.fieldname] = part.value.trim();
       }
     }
+    const uploadParsedAt = performance.now();
 
     for (const image of Object.values(imageFiles)) {
       if (!image.mimeType.startsWith("image/")) {
@@ -112,27 +115,51 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
     try {
       for (const image of Object.values(imageFiles)) {
         if (image.truncated || image.buffer.length > maxImageBytes) {
-          return reply.code(413).send({ error: `${image.fieldName} must be 5 MB or smaller.` });
+          return reply.code(413).send({ error: `${image.fieldName} must be 25 MB or smaller.` });
         }
       }
 
+      const assetsStartedAt = performance.now();
       const assets = await createPassAssetsFromImages({
         logoImage: imageFiles.logoImage?.buffer,
         stripImage: imageFiles.stripImage?.buffer
       });
+      const passAssets =
+        barcodeFormat.value === "UPC_A"
+          ? await addUpcAStripAsset(assets, barcodeValue.value)
+          : assets;
+      const assetsCreatedAt = performance.now();
 
+      const passStartedAt = performance.now();
       const pass = await createWalletPass(
         {
           cardName: cardName.value,
           barcodeValue: barcodeValue.value,
           displayMemberId: displayMemberId.value || barcodeValue.value,
           barcodeFormat: barcodeFormat.value,
-          assets:
-            barcodeFormat.value === "UPC_A"
-              ? await addUpcAStripAsset(assets, barcodeValue.value)
-              : assets
+          assets: passAssets
         },
         getConfig()
+      );
+      const passCreatedAt = performance.now();
+
+      request.log.info(
+        {
+          timingsMs: {
+            uploadParse: roundTiming(uploadParsedAt - requestStartedAt),
+            assetProcessing: roundTiming(assetsCreatedAt - assetsStartedAt),
+            passSigning: roundTiming(passCreatedAt - passStartedAt),
+            totalBeforeSend: roundTiming(passCreatedAt - requestStartedAt)
+          },
+          inputBytes: {
+            logoImage: imageFiles.logoImage?.buffer.length ?? 0,
+            stripImage: imageFiles.stripImage?.buffer.length ?? 0
+          },
+          assetCount: Object.keys(passAssets).length,
+          passBytes: pass.length,
+          barcodeFormat: barcodeFormat.value
+        },
+        "create pass timings"
       );
 
       return reply
@@ -165,7 +192,8 @@ function handleCors(request: FastifyRequest, reply: FastifyReply): void {
 
 function requiresApiKey(request: FastifyRequest): boolean {
   return (request.method === "POST" && request.url === "/api/create-pass") ||
-    (request.method === "GET" && request.url === "/api/auth-test");
+    (request.method === "GET" && request.url === "/api/auth-test") ||
+    (request.method === "GET" && request.url === "/demo.pkpass");
 }
 
 function hasValidApiKey(request: FastifyRequest): boolean {
@@ -212,6 +240,10 @@ function safeErrorSummary(error: unknown): { name: string; message: string } {
     name: "UnknownError",
     message: "An unknown error occurred."
   };
+}
+
+function roundTiming(value: number): number {
+  return Math.round(value * 10) / 10;
 }
 
 function validateTextField(value: string | undefined, fieldName: string): { ok: true; value: string } | { ok: false; error: string } {
