@@ -1,6 +1,6 @@
 import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import QrScanner from "qr-scanner";
-import { ApiClientError, apiFetch, testBackendConnection } from "./lib/apiClient";
+import { ApiClientError, apiFetch, readWalletPassBlob, testBackendConnection } from "./lib/apiClient";
 import { ClientConfig, loadClientConfig, maskApiKey, saveClientConfig } from "./lib/config";
 
 const imageCompressionQuality = 0.9;
@@ -259,7 +259,7 @@ export function App() {
         return;
       }
 
-      const passBlob = await response.blob();
+      const passBlob = await readWalletPassBlob(response);
       triggerDownload(passBlob, "demo.pkpass");
     } catch (downloadError) {
       setConnectionStatus(getSubmitErrorMessage(downloadError, "Could not download the demo pass. Check that the backend is running."));
@@ -297,7 +297,7 @@ export function App() {
         return;
       }
 
-      const passBlob = await response.blob();
+      const passBlob = await readWalletPassBlob(response);
       triggerDownload(passBlob, "card.pkpass");
       setSuccess("Pass created. Check your downloads for card.pkpass.");
     } catch (submitError) {
@@ -574,6 +574,13 @@ export function App() {
           </aside>
         </div>
       </section>
+
+      <footer className="app-footer">
+        <span>Bluefissure ♥ Codex</span>
+        <a href="https://github.com/Bluefissure/PassPocket" target="_blank" rel="noreferrer">
+          Bluefissure/PassPocket
+        </a>
+      </footer>
 
       {settingsOpen ? (
         <div className="modal-backdrop" role="presentation" onMouseDown={() => setSettingsOpen(false)}>

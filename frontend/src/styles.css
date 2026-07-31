@@ -67,6 +67,28 @@ select {
   margin: 0 auto;
 }
 
+.app-footer {
+  display: flex;
+  width: min(1120px, 100%);
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin: 28px auto 0;
+  color: var(--muted);
+  font-size: 0.88rem;
+}
+
+.app-footer a {
+  color: var(--primary);
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.app-footer a:hover {
+  color: var(--primary-hover);
+  text-decoration: underline;
+}
+
 .page-header {
   display: flex;
   align-items: flex-start;
@@ -1048,6 +1070,12 @@ select {
   .auth-status-row {
     flex-direction: column;
     align-items: stretch;
+  }
+
+  .app-footer {
+    flex-direction: column;
+    gap: 4px;
+    text-align: center;
   }
 }
 
