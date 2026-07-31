@@ -2,7 +2,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { performance } from "node:perf_hooks";
 import { getConfig } from "./config.js";
 import { barcodeFormats, createWalletPass, type BarcodeFormat } from "./pass/generator.js";
-import { addUpcAStripAsset, createDemoAssets, createPassAssetsFromImages } from "./pass/assets.js";
+import { createDemoAssets, createPassAssetsFromImages } from "./pass/assets.js";
 
 const maxImageBytes = 25 * 1024 * 1024;
 const maxTextLength = 120;
@@ -124,10 +124,6 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
         logoImage: imageFiles.logoImage?.buffer,
         stripImage: imageFiles.stripImage?.buffer
       });
-      const passAssets =
-        barcodeFormat.value === "UPC_A"
-          ? await addUpcAStripAsset(assets, barcodeValue.value)
-          : assets;
       const assetsCreatedAt = performance.now();
 
       const passStartedAt = performance.now();
@@ -137,7 +133,7 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
           barcodeValue: barcodeValue.value,
           displayMemberId: displayMemberId.value || barcodeValue.value,
           barcodeFormat: barcodeFormat.value,
-          assets: passAssets
+          assets
         },
         getConfig()
       );
@@ -155,7 +151,7 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
             logoImage: imageFiles.logoImage?.buffer.length ?? 0,
             stripImage: imageFiles.stripImage?.buffer.length ?? 0
           },
-          assetCount: Object.keys(passAssets).length,
+          assetCount: Object.keys(assets).length,
           passBytes: pass.length,
           barcodeFormat: barcodeFormat.value
         },
@@ -275,26 +271,5 @@ function validateBarcodeValue(
   value: string,
   barcodeFormat: BarcodeFormat
 ): { ok: true; value: string } | { ok: false; error: string } {
-  if (barcodeFormat !== "UPC_A") return { ok: true, value };
-
-  const normalizedValue = value.replace(/[\s-]/g, "");
-  if (!/^\d{12}$/.test(normalizedValue)) {
-    return { ok: false, error: "UPC-A card number must be 12 digits." };
-  }
-
-  if (!hasValidUpcACheckDigit(normalizedValue)) {
-    return { ok: false, error: "UPC-A card number has an invalid check digit." };
-  }
-
-  return { ok: true, value: normalizedValue };
-}
-
-function hasValidUpcACheckDigit(value: string): boolean {
-  const digits = [...value].map(Number);
-  const checkDigit = digits[11];
-  const sum = digits.slice(0, 11).reduce((total, digit, index) => {
-    return total + digit * (index % 2 === 0 ? 3 : 1);
-  }, 0);
-
-  return (10 - (sum % 10)) % 10 === checkDigit;
+  return { ok: true, value };
 }

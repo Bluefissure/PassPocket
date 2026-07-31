@@ -7,7 +7,7 @@ Self-hosted wallet pass generator. PassPocket creates signed Apple Wallet `.pkpa
 - React/Vite frontend for creating and previewing passes
 - Fastify backend with signed `.pkpass` generation
 - Separate logo and strip/background image uploads
-- QR, Code 128, PDF417, Aztec, and UPC-A support
+- QR, Code 128, PDF417, and Aztec support
 - Barcode image scanning for supported pass barcode formats
 - Docker Compose deployment
 
@@ -163,7 +163,7 @@ Multipart fields:
 - `cardName`: required, 120 characters max
 - `barcodeValue`: required, 120 characters max
 - `displayMemberId`: optional, 120 characters max
-- `barcodeFormat`: `PKBarcodeFormatQR`, `PKBarcodeFormatCode128`, `PKBarcodeFormatPDF417`, `PKBarcodeFormatAztec`, or `UPC_A`
+- `barcodeFormat`: `PKBarcodeFormatQR`, `PKBarcodeFormatCode128`, `PKBarcodeFormatPDF417`, or `PKBarcodeFormatAztec`
 
 Response:
 

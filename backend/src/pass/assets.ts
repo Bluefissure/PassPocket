@@ -1,4 +1,3 @@
-import { toBuffer as renderBarcode } from "bwip-js";
 import sharp from "sharp";
 
 export type PassAssets = Record<string, Buffer>;
@@ -55,49 +54,6 @@ async function createSolidStripImage(color: string): Promise<Buffer> {
   `);
 
   return sharp(svg).png().toBuffer();
-}
-
-export async function addUpcAStripAsset(assets: PassAssets, value: string): Promise<PassAssets> {
-  const strip2x = await renderUpcAStrip(value, 750, 246);
-
-  return {
-    ...assets,
-    "strip.png": await sharp(strip2x).resize({ width: 375, height: 123, fit: "fill" }).png().toBuffer(),
-    "strip@2x.png": strip2x
-  };
-}
-
-async function renderUpcAStrip(value: string, width: number, height: number): Promise<Buffer> {
-  const barcode = await renderBarcode({
-    bcid: "upca",
-    text: value,
-    scaleX: 6,
-    scaleY: 2,
-    height: 22,
-    includetext: false,
-    backgroundcolor: "FFFFFF",
-    paddingwidth: 8,
-    paddingheight: 6
-  });
-  const metadata = await sharp(barcode).metadata();
-
-  return sharp({
-    create: {
-      width,
-      height,
-      channels: 4,
-      background: { r: 255, g: 255, b: 255, alpha: 1 }
-    }
-  })
-    .composite([
-      {
-        input: barcode,
-        left: Math.floor((width - (metadata.width ?? width)) / 2),
-        top: Math.floor((height - (metadata.height ?? height)) / 2)
-      }
-    ])
-    .png()
-    .toBuffer();
 }
 
 async function addStripTextTint(image: Buffer): Promise<Buffer> {
