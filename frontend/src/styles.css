@@ -177,7 +177,38 @@ h2 {
 }
 
 .settings-trigger {
+  position: relative;
   cursor: pointer;
+}
+
+.settings-trigger.needs-attention {
+  border-color: #ffc9c2;
+  color: var(--destructive);
+  background: #ffffff;
+  box-shadow:
+    0 0 0 4px rgba(180, 35, 24, 0.18),
+    0 10px 24px rgba(180, 35, 24, 0.14);
+}
+
+.settings-trigger.needs-attention::after {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  width: 10px;
+  height: 10px;
+  border: 2px solid #ffffff;
+  border-radius: 999px;
+  background: var(--destructive);
+  content: "";
+}
+
+.settings-trigger.needs-attention:hover {
+  border-color: var(--destructive);
+  color: var(--destructive);
+  background: #ffffff;
+  box-shadow:
+    0 0 0 5px rgba(180, 35, 24, 0.2),
+    0 14px 30px rgba(180, 35, 24, 0.18);
 }
 
 .icon-button {
